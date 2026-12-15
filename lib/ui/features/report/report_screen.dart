@@ -1,12 +1,12 @@
 import 'dart:async';
 
-import 'package:camera/camera.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../../data/models/report_receipt.dart';
 import '../../core/formatters.dart';
 import '../../core/theme.dart';
+import '../../core/widgets/camera_viewfinder.dart';
 import '../../core/widgets/feedback_banner.dart';
 import 'report_view_model.dart';
 
@@ -178,147 +178,73 @@ class _ViewfinderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final photo = vm.photo;
-    final camera = vm.camera;
 
-    Widget preview;
-    if (photo != null) {
-      preview = Image.file(photo, fit: BoxFit.cover);
-    } else if (camera?.value.isInitialized == true) {
-      preview = CameraPreview(camera!);
-    } else {
-      preview = Container(
-        color: const Color(0xFF1A1C1E),
-        padding: const EdgeInsets.all(24),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                vm.cameraError == null
-                    ? Icons.photo_camera_outlined
-                    : Icons.no_photography_outlined,
-                size: 44,
-                color: Colors.white70,
-              ),
-              const SizedBox(height: 10),
-              Text(
-                vm.cameraLoading
-                    ? 'Starting camera…'
-                    : vm.cameraError ?? 'Camera unavailable',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white70, fontSize: 13),
-              ),
-              if (!vm.cameraLoading && vm.cameraError != null) ...[
-                const SizedBox(height: 12),
-                FilledButton.tonal(
-                  onPressed: vm.initializeCamera,
-                  child: const Text('Try camera again'),
-                ),
-              ],
-            ],
-          ),
+    return CameraViewfinderFrame(
+      controller: vm.camera,
+      capturedPhoto: photo,
+      cameraLoading: vm.cameraLoading,
+      cameraError: vm.cameraError,
+      onRetryCamera: vm.initializeCamera,
+      flashMode: vm.flashMode,
+      onToggleFlash: vm.cycleFlashMode,
+      showReticle: true,
+      topBadges: [
+        _OverlayPill(
+          icon: photo == null
+              ? Icons.fiber_manual_record
+              : Icons.photo_outlined,
+          iconColor: photo == null
+              ? const Color(0xFF4ADE80)
+              : Colors.white,
+          label: photo == null ? 'Camera ready' : 'Photo taken',
         ),
-      );
-    }
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(28),
-      child: AspectRatio(
-        aspectRatio: 4 / 3,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            preview,
-            if (photo == null && camera?.value.isInitialized == true)
-              IgnorePointer(
-                child: CustomPaint(painter: _LensReticlePainter()),
-              ),
-            Positioned(
-              left: 14,
-              top: 14,
-              right: 14,
-              child: Row(
-                children: [
-                  _OverlayPill(
-                    icon: photo == null
-                        ? Icons.fiber_manual_record
-                        : Icons.photo_outlined,
-                    iconColor: photo == null
-                        ? const Color(0xFF81C995)
-                        : Colors.white,
-                    label: photo == null ? 'Camera ready' : 'Photo taken',
+        _OverlayPill(
+          icon: vm.modelError != null
+              ? Icons.error_outline
+              : vm.modelLoading
+              ? Icons.hourglass_top_rounded
+              : Icons.verified_outlined,
+          iconColor: vm.modelError != null
+              ? const Color(0xFFFCA5A5)
+              : const Color(0xFF5EEAD4),
+          label: vm.modelError != null
+              ? 'Check error'
+              : vm.modelLoading
+              ? 'Preparing…'
+              : 'Ready',
+        ),
+      ],
+      processingOverlay: vm.processing
+          ? Container(
+              color: Colors.black54,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 22,
+                    vertical: 18,
                   ),
-                  const SizedBox(width: 8),
-                  _OverlayPill(
-                    icon: vm.modelError != null
-                        ? Icons.error_outline
-                        : vm.modelLoading
-                        ? Icons.hourglass_top_rounded
-                        : Icons.verified_outlined,
-                    iconColor: vm.modelError != null
-                        ? const Color(0xFFF28B82)
-                        : const Color(0xFF80CBC4),
-                    label: vm.modelError != null
-                        ? 'Check error'
-                        : vm.modelLoading
-                        ? 'Preparing…'
-                        : 'Ready',
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(20),
                   ),
-                  const Spacer(),
-                  if (photo == null && camera?.value.isInitialized == true)
-                    Material(
-                      color: Colors.black54,
-                      shape: const CircleBorder(),
-                      child: IconButton(
-                        tooltip: 'Toggle flash',
-                        onPressed: vm.cycleFlashMode,
-                        icon: Icon(
-                          switch (vm.flashMode) {
-                            FlashMode.auto => Icons.flash_auto_rounded,
-                            FlashMode.torch => Icons.flash_on_rounded,
-                            _ => Icons.flash_off_rounded,
-                          },
-                          color: Colors.white,
-                          size: 20,
-                        ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 12),
+                      Text(
+                        vm.detection == null
+                            ? 'Checking your road photo…'
+                            : 'Finding your exact location…',
+                        style: Theme.of(context).textTheme.bodyLarge
+                            ?.copyWith(fontWeight: FontWeight.w600),
                       ),
-                    ),
-                ],
-              ),
-            ),
-            if (vm.processing)
-              Container(
-                color: Colors.black54,
-                child: Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 16,
-                    ),
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const CircularProgressIndicator(),
-                        const SizedBox(height: 12),
-                        Text(
-                          vm.detection == null
-                              ? 'Checking your road photo…'
-                              : 'Finding your exact location…',
-                          style: Theme.of(context).textTheme.bodyLarge
-                              ?.copyWith(fontWeight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
+                    ],
                   ),
                 ),
               ),
-          ],
-        ),
-      ),
+            )
+          : null,
     );
   }
 }
@@ -337,21 +263,21 @@ class _OverlayPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.58),
+        color: Colors.black.withValues(alpha: 0.62),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13, color: iconColor),
-          const SizedBox(width: 5),
+          Icon(icon, size: 14, color: iconColor),
+          const SizedBox(width: 6),
           Text(
             label,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 12,
+              fontSize: 12.5,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.2,
             ),
@@ -360,60 +286,6 @@ class _OverlayPill extends StatelessWidget {
       ),
     );
   }
-}
-
-class _LensReticlePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.5)
-      ..strokeWidth = 2.2
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    const margin = 28.0;
-    const corner = 22.0;
-    final left = margin;
-    final top = margin + 22;
-    final right = size.width - margin;
-    final bottom = size.height - margin;
-
-    // Top-left
-    canvas.drawPath(
-      Path()
-        ..moveTo(left, top + corner)
-        ..lineTo(left, top)
-        ..lineTo(left + corner, top),
-      paint,
-    );
-    // Top-right
-    canvas.drawPath(
-      Path()
-        ..moveTo(right - corner, top)
-        ..lineTo(right, top)
-        ..lineTo(right, top + corner),
-      paint,
-    );
-    // Bottom-left
-    canvas.drawPath(
-      Path()
-        ..moveTo(left, bottom - corner)
-        ..lineTo(left, bottom)
-        ..lineTo(left + corner, bottom),
-      paint,
-    );
-    // Bottom-right
-    canvas.drawPath(
-      Path()
-        ..moveTo(right - corner, bottom)
-        ..lineTo(right, bottom)
-        ..lineTo(right, bottom - corner),
-      paint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _VerificationCard extends StatelessWidget {
@@ -805,48 +677,45 @@ class _ReportStepGuide extends StatelessWidget {
 
     const labels = ['1. Photo', '2. Check', '3. Send'];
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6)),
-      ),
-      child: Row(
-        children: List.generate(labels.length, (index) {
-          final isDone = index < activeStep;
-          final isCurrent = index == activeStep;
-          final fg = isCurrent
-              ? scheme.onPrimary
-              : isDone
-              ? scheme.primary
-              : scheme.onSurfaceVariant;
-          final bg = isCurrent
-              ? scheme.primary
-              : isDone
-              ? scheme.primaryContainer.withValues(alpha: 0.65)
-              : Colors.transparent;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Row(
+          children: List.generate(labels.length, (index) {
+            final isDone = index < activeStep;
+            final isCurrent = index == activeStep;
+            final fg = isCurrent
+                ? scheme.onPrimary
+                : isDone
+                ? scheme.onPrimaryContainer
+                : scheme.onSurfaceVariant;
+            final bg = isCurrent
+                ? scheme.primary
+                : isDone
+                ? scheme.primaryContainer
+                : Colors.transparent;
 
-          return Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
-              decoration: BoxDecoration(
-                color: bg,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                labels[index],
-                textAlign: TextAlign.center,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: fg,
-                  fontWeight: isCurrent || isDone
-                      ? FontWeight.w700
-                      : FontWeight.w500,
+            return Expanded(
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Text(
+                  labels[index],
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: fg,
+                    fontWeight: isCurrent || isDone
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                  ),
                 ),
               ),
-            ),
-          );
-        }),
+            );
+          }),
+        ),
       ),
     );
   }

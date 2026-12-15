@@ -1,11 +1,11 @@
 import 'dart:async';
 
-import 'package:camera/camera.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../../data/models/worker_models.dart';
 import '../../core/formatters.dart';
+import '../../core/widgets/camera_viewfinder.dart';
 import '../../core/widgets/feedback_banner.dart';
 import '../../core/widgets/status_chip.dart';
 import 'worker_view_model.dart';
@@ -491,49 +491,10 @@ class _ResolveTicketView extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 14),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(28),
-                child: AspectRatio(
-                  aspectRatio: 4 / 3,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (camera != null && camera.value.isInitialized)
-                        CameraPreview(camera)
-                      else
-                        Container(
-                          color: const Color(0xFF1A1C1E),
-                          child: const Center(
-                            child: CircularProgressIndicator(
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      if (camera != null && camera.value.isInitialized)
-                        Positioned(
-                          right: 12,
-                          top: 12,
-                          child: Material(
-                            color: Colors.black54,
-                            shape: const CircleBorder(),
-                            child: IconButton(
-                              tooltip: 'Toggle flash',
-                              onPressed: vm.cycleFlashMode,
-                              icon: Icon(
-                                switch (vm.flashMode) {
-                                  FlashMode.auto => Icons.flash_auto_rounded,
-                                  FlashMode.torch => Icons.flash_on_rounded,
-                                  _ => Icons.flash_off_rounded,
-                                },
-                                color: Colors.white,
-                                size: 20,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
+              CameraViewfinderFrame(
+                controller: camera,
+                flashMode: vm.flashMode,
+                onToggleFlash: vm.cycleFlashMode,
               ),
               if (vm.error != null) ...[
                 const SizedBox(height: 12),

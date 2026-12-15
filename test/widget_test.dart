@@ -65,8 +65,11 @@ void main() {
     expect(find.text('Worker'), findsOneWidget);
     expect(find.text('Admin'), findsOneWidget);
 
-    await tester.drag(find.byType(ListView).first, const Offset(0, -350));
-    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Getting camera ready…'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Getting camera ready…'), findsOneWidget);
 
     await tester.tap(find.text('Track'));

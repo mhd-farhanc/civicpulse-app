@@ -164,84 +164,117 @@ class _MainShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final wallpaperAsset = isDark
+        ? 'assets/images/bg_dark.jpg'
+        : 'assets/images/bg_light.jpg';
+    final baseColor = isDark
+        ? CivicPulseTheme.darkWallpaperBase
+        : CivicPulseTheme.lightWallpaperBase;
 
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 16,
-        title: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: scheme.primaryContainer,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                Icons.radar_rounded,
-                color: scheme.onPrimaryContainer,
-                size: 22,
-              ),
-            ),
-            const SizedBox(width: 10),
-            const Text('CivicPulse'),
-          ],
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: baseColor),
+        Opacity(
+          opacity: isDark ? 0.92 : 0.9,
+          child: Image.asset(
+            wallpaperAsset,
+            fit: BoxFit.cover,
+            alignment: Alignment.center,
+          ),
         ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton.tonalIcon(
-              onPressed: () => _openSettings(context),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(0, 44),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+        Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            titleSpacing: 16,
+            title: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: scheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    Icons.radar_rounded,
+                    color: scheme.onPrimaryContainer,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Text('CivicPulse'),
+              ],
+            ),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: FilledButton.tonalIcon(
+                  onPressed: () => _openSettings(context),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                  icon: const Icon(Icons.settings_outlined, size: 20),
+                  label: const Text('Settings'),
+                ),
               ),
-              icon: const Icon(Icons.settings_outlined, size: 20),
-              label: const Text('Settings'),
+            ],
+          ),
+          body: IndexedStack(
+            index: tabIndex,
+            children: [
+              ReportScreen(
+                viewModel: reportViewModel,
+                onTrackReceipt: onTrackReceipt,
+                onOpenSettings: () => _openSettings(context),
+              ),
+              TrackScreen(viewModel: trackViewModel),
+              WorkerScreen(viewModel: workerViewModel),
+              AdminScreen(viewModel: adminViewModel),
+            ],
+          ),
+          bottomNavigationBar: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: scheme.outlineVariant.withValues(alpha: 0.7),
+                  width: 1,
+                ),
+              ),
+            ),
+            child: NavigationBar(
+              selectedIndex: tabIndex,
+              onDestinationSelected: onTabSelected,
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.add_a_photo_outlined),
+                  selectedIcon: Icon(Icons.add_a_photo_rounded),
+                  label: 'Report',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.fact_check_outlined),
+                  selectedIcon: Icon(Icons.fact_check_rounded),
+                  label: 'Track',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.engineering_outlined),
+                  selectedIcon: Icon(Icons.engineering_rounded),
+                  label: 'Worker',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.admin_panel_settings_outlined),
+                  selectedIcon: Icon(Icons.admin_panel_settings_rounded),
+                  label: 'Admin',
+                ),
+              ],
             ),
           ),
-        ],
-      ),
-      body: IndexedStack(
-        index: tabIndex,
-        children: [
-          ReportScreen(
-            viewModel: reportViewModel,
-            onTrackReceipt: onTrackReceipt,
-            onOpenSettings: () => _openSettings(context),
-          ),
-          TrackScreen(viewModel: trackViewModel),
-          WorkerScreen(viewModel: workerViewModel),
-          AdminScreen(viewModel: adminViewModel),
-        ],
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tabIndex,
-        onDestinationSelected: onTabSelected,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.add_a_photo_outlined),
-            selectedIcon: Icon(Icons.add_a_photo_rounded),
-            label: 'Report',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.fact_check_outlined),
-            selectedIcon: Icon(Icons.fact_check_rounded),
-            label: 'Track',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.engineering_outlined),
-            selectedIcon: Icon(Icons.engineering_rounded),
-            label: 'Worker',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.admin_panel_settings_outlined),
-            selectedIcon: Icon(Icons.admin_panel_settings_rounded),
-            label: 'Admin',
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

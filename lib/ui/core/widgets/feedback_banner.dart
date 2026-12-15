@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme.dart';
+
 enum FeedbackTone { error, success, info, warning }
 
-/// Material 3 tonal status banner with large readable text and accessible action.
+/// Material 3 tonal status banner with theme-aware dark/light contrast.
 class FeedbackBanner extends StatelessWidget {
   const FeedbackBanner({
     super.key,
@@ -19,7 +21,11 @@ class FeedbackBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final statusColors =
+        theme.extension<CivicStatusColors>() ?? CivicStatusColors.light;
+
     final (Color bg, Color fg, IconData icon) = switch (tone) {
       FeedbackTone.error => (
         scheme.errorContainer,
@@ -27,13 +33,13 @@ class FeedbackBanner extends StatelessWidget {
         Icons.error_outline_rounded,
       ),
       FeedbackTone.success => (
-        const Color(0xFFE6F4EA),
-        const Color(0xFF137333),
+        statusColors.resolvedContainer,
+        statusColors.resolved,
         Icons.check_circle_outline_rounded,
       ),
       FeedbackTone.warning => (
-        const Color(0xFFFEF3E2),
-        const Color(0xFF9A6518),
+        statusColors.submittedContainer,
+        statusColors.submitted,
         Icons.warning_amber_rounded,
       ),
       FeedbackTone.info => (
