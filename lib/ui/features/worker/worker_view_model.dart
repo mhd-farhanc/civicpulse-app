@@ -6,14 +6,19 @@ import 'package:flutter/foundation.dart';
 
 import '../../../data/models/worker_models.dart';
 import '../../../data/repositories/civicpulse_repository.dart';
+import '../../../data/services/camera_session_manager.dart';
 import '../../../data/services/civicpulse_api_client.dart';
 import '../../../data/services/location_service.dart';
 
 /// Manages field worker authentication, assigned open tickets, and proof capture.
 class WorkerViewModel extends ChangeNotifier {
-  WorkerViewModel({required this._repository});
+  WorkerViewModel({
+    required this._repository,
+    required this._cameraManager,
+  });
 
   final CivicPulseRepository _repository;
+  final CameraSessionManager _cameraManager;
 
   WorkerSession? _session;
   WorkerSession? get session => _session;
@@ -39,6 +44,7 @@ class WorkerViewModel extends ChangeNotifier {
   String? _error;
   String? get error => _error;
 
+  bool _tabActive = false;
   bool _disposed = false;
 
   void _notify() {
@@ -74,14 +80,13 @@ class WorkerViewModel extends ChangeNotifier {
 
   Future<void> logout() async {
     await _repository.workerLogout();
-    final camera = _camera;
     _camera = null;
     _session = null;
     _tickets = const [];
     _selected = null;
     _error = null;
     _notify();
-    if (camera != null) await camera.dispose();
+    await _cameraManager.release(this);
   }
 
   Future<void> refreshTickets() async {
@@ -112,6 +117,18 @@ class WorkerViewModel extends ChangeNotifier {
     }
   }
 
+  Future<void> setTabActive(bool active) async {
+    if (_tabActive == active) return;
+    _tabActive = active;
+    if (!active) {
+      _camera = null;
+      _notify();
+      await _cameraManager.release(this);
+    } else if (_selected != null) {
+      await _ensureCamera();
+    }
+  }
+
   Future<void> selectTicket(WorkerTicket ticket) async {
     _selected = ticket;
     _error = null;
@@ -122,33 +139,28 @@ class WorkerViewModel extends ChangeNotifier {
   void deselectTicket() {
     if (_capturing) return;
     _selected = null;
+    _camera = null;
     _error = null;
     _notify();
+    unawaited(_cameraManager.release(this));
   }
 
   Future<void> _ensureCamera() async {
-    if (_camera?.value.isInitialized == true) return;
+    if (_disposed || !_tabActive || _selected == null) return;
     try {
-      final cameras = await availableCameras();
-      if (cameras.isEmpty) throw Exception('No camera is available.');
-      final back = cameras.where(
-        (item) => item.lensDirection == CameraLensDirection.back,
+      final controller = await _cameraManager.acquire(
+        this,
+        flashMode: _flashMode,
       );
-      final controller = CameraController(
-        back.isNotEmpty ? back.first : cameras.first,
-        ResolutionPreset.high,
-        enableAudio: false,
-      );
-      await controller.initialize();
-      try {
-        await controller.setFlashMode(_flashMode);
-      } catch (_) {}
-      if (_disposed) {
-        await controller.dispose();
+      if (_disposed || !_tabActive || _selected == null) {
+        await _cameraManager.release(this);
+        _camera = null;
+        _notify();
         return;
       }
       _camera = controller;
     } catch (_) {
+      _camera = null;
       _error =
           'Camera is not ready. Enable camera permission in Android settings, then open the ticket again.';
     }
@@ -164,7 +176,7 @@ class WorkerViewModel extends ChangeNotifier {
       _ => FlashMode.off,
     };
     try {
-      await controller.setFlashMode(next);
+      await _cameraManager.setFlashMode(this, next);
       _flashMode = next;
       _notify();
     } catch (_) {}
@@ -173,12 +185,7 @@ class WorkerViewModel extends ChangeNotifier {
   Future<bool> completeSelectedTicket() async {
     final session = _session;
     final selected = _selected;
-    final camera = _camera;
-    if (session == null ||
-        selected == null ||
-        camera == null ||
-        !camera.value.isInitialized ||
-        _capturing) {
+    if (session == null || selected == null || _capturing) {
       return false;
     }
 
@@ -191,7 +198,11 @@ class WorkerViewModel extends ChangeNotifier {
         deniedReason:
             'Allow location permission to verify the ticket coordinate.',
       );
-      final image = await camera.takePicture();
+      final image = await _cameraManager.takePicture(
+        this,
+        flashMode: _flashMode,
+      );
+      _camera = _cameraManager.controllerFor(this);
       await _repository.resolveWorkerTicket(
         accessToken: session.accessToken,
         reportId: selected.reportId,
@@ -202,7 +213,9 @@ class WorkerViewModel extends ChangeNotifier {
         capturedAt: DateTime.now().toUtc(),
       );
       _selected = null;
+      _camera = null;
       _notify();
+      await _cameraManager.release(this);
       await refreshTickets();
       return true;
     } on LocationRequirementException catch (error) {
@@ -220,8 +233,8 @@ class WorkerViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    final camera = _camera;
-    if (camera != null) unawaited(camera.dispose());
+    _camera = null;
+    unawaited(_cameraManager.release(this));
     super.dispose();
   }
 }

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'data/models/app_settings.dart';
 import 'data/models/report_receipt.dart';
 import 'data/repositories/civicpulse_repository.dart';
+import 'data/services/camera_session_manager.dart';
 import 'ui/core/theme.dart';
 import 'ui/core/widgets/civic_pulse_logo.dart';
 import 'ui/core/widgets/settings_sheet.dart';
@@ -37,6 +38,7 @@ class CivicPulseApp extends StatefulWidget {
 
 class _CivicPulseAppState extends State<CivicPulseApp> {
   late AppSettings _settings;
+  final CameraSessionManager _cameraManager = CameraSessionManager();
   late final ReportViewModel _reportViewModel;
   late final TrackViewModel _trackViewModel;
   late final WorkerViewModel _workerViewModel;
@@ -51,9 +53,13 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
     _trackViewModel = TrackViewModel(repository: widget.repository);
     _reportViewModel = ReportViewModel(
       repository: widget.repository,
+      cameraManager: _cameraManager,
       onReceiptCreated: (_) => unawaited(_trackViewModel.refreshSavedReceipts()),
     );
-    _workerViewModel = WorkerViewModel(repository: widget.repository);
+    _workerViewModel = WorkerViewModel(
+      repository: widget.repository,
+      cameraManager: _cameraManager,
+    );
     _adminViewModel = AdminViewModel(repository: widget.repository);
 
     unawaited(_bootstrap());
@@ -77,11 +83,33 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
     _trackViewModel.dispose();
     _workerViewModel.dispose();
     _adminViewModel.dispose();
+    unawaited(_cameraManager.releaseAll());
     super.dispose();
   }
 
+  void _selectTab(int index) {
+    if (_tabIndex == index) return;
+    setState(() => _tabIndex = index);
+    unawaited(_syncCameraTab(index));
+  }
+
+  Future<void> _syncCameraTab(int index) async {
+    if (index != 0) {
+      await _reportViewModel.setTabActive(false);
+    }
+    if (index != 2) {
+      await _workerViewModel.setTabActive(false);
+    }
+    if (widget.skipHardwareInit) return;
+    if (index == 0) {
+      await _reportViewModel.setTabActive(true);
+    } else if (index == 2) {
+      await _workerViewModel.setTabActive(true);
+    }
+  }
+
   void _handleTrackReceipt(ReportReceipt receipt) {
-    setState(() => _tabIndex = 1);
+    _selectTab(1);
     unawaited(_trackViewModel.checkFromReceipt(receipt));
   }
 
@@ -112,7 +140,7 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
           },
           home: _MainShell(
             tabIndex: _tabIndex,
-            onTabSelected: (index) => setState(() => _tabIndex = index),
+            onTabSelected: _selectTab,
             settings: _settings,
             repository: widget.repository,
             onSettingsChanged: (next) => setState(() => _settings = next),

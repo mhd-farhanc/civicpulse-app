@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../data/models/report_receipt.dart';
 import '../../../data/repositories/civicpulse_repository.dart';
+import '../../../data/services/camera_session_manager.dart';
 import '../../../data/services/location_service.dart';
 import '../../../data/services/pothole_detector.dart';
 
@@ -24,11 +25,13 @@ String _newCitizenToken() {
 class ReportViewModel extends ChangeNotifier {
   ReportViewModel({
     required this._repository,
+    required this._cameraManager,
     PotholeDetector? detector,
     this.onReceiptCreated,
   }) : _detector = detector ?? PotholeDetector();
 
   final CivicPulseRepository _repository;
+  final CameraSessionManager _cameraManager;
   final PotholeDetector _detector;
   final Uuid _uuid = const Uuid();
   final void Function(ReportReceipt receipt)? onReceiptCreated;
@@ -79,6 +82,7 @@ class ReportViewModel extends ChangeNotifier {
   double _uploadProgress = 0;
   double get uploadProgress => _uploadProgress;
 
+  bool _tabActive = true;
   bool _disposed = false;
 
   bool get canCapture =>
@@ -117,48 +121,38 @@ class ReportViewModel extends ChangeNotifier {
   }
 
   Future<void> initializeCamera() async {
-    if (_cameraLoading && _camera != null) return;
+    if (_disposed || !_tabActive || _photo != null) return;
     _cameraLoading = true;
     _cameraError = null;
     _notify();
 
     try {
-      final cameras = await availableCameras();
-      if (cameras.isEmpty) {
-        throw CameraException('NoCamera', 'No camera is available.');
-      }
-      final back = cameras.where(
-        (item) => item.lensDirection == CameraLensDirection.back,
+      final controller = await _cameraManager.acquire(
+        this,
+        flashMode: _flashMode,
       );
-      final controller = CameraController(
-        back.isNotEmpty ? back.first : cameras.first,
-        ResolutionPreset.high,
-        enableAudio: false,
-      );
-      await controller.initialize();
-      try {
-        await controller.setFlashMode(_flashMode);
-      } catch (_) {
-        // Ignore on devices/emulators that do not expose flash modes.
-      }
-      if (_disposed) {
-        await controller.dispose();
+      if (_disposed || !_tabActive || _photo != null) {
+        if (_disposed || !_tabActive) {
+          await _cameraManager.release(this);
+        }
+        _camera = null;
+        _cameraLoading = false;
+        _notify();
         return;
       }
-      final previous = _camera;
       _camera = controller;
       _cameraLoading = false;
-      _notify();
-      await previous?.dispose();
+      _cameraError = null;
     } on CameraException catch (error) {
+      _camera = null;
       _cameraLoading = false;
       _cameraError = _friendlyCameraError(error);
-      _notify();
     } catch (error) {
+      _camera = null;
       _cameraLoading = false;
       _cameraError = 'Could not start the camera: $error';
-      _notify();
     }
+    _notify();
   }
 
   String _friendlyCameraError(CameraException error) {
@@ -178,7 +172,7 @@ class ReportViewModel extends ChangeNotifier {
       _ => FlashMode.off,
     };
     try {
-      await controller.setFlashMode(next);
+      await _cameraManager.setFlashMode(this, next);
       _flashMode = next;
       _notify();
     } catch (_) {
@@ -186,22 +180,30 @@ class ReportViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> handleLifecycleChange(bool paused) async {
-    final camera = _camera;
-    if (paused) {
+  Future<void> setTabActive(bool active) async {
+    if (_tabActive == active) return;
+    _tabActive = active;
+    if (!active) {
       _camera = null;
       _notify();
-      if (camera != null) {
-        await camera.dispose();
-      }
+      await _cameraManager.release(this);
     } else if (_photo == null) {
       await initializeCamera();
     }
   }
 
+  Future<void> handleLifecycleChange(bool paused) async {
+    if (paused) {
+      _camera = null;
+      _notify();
+      await _cameraManager.release(this);
+    } else if (_tabActive && _photo == null) {
+      await initializeCamera();
+    }
+  }
+
   Future<void> captureAndDetect() async {
-    final camera = _camera;
-    if (!canCapture || camera == null) return;
+    if (!canCapture) return;
 
     _processing = true;
     _actionError = null;
@@ -212,7 +214,11 @@ class ReportViewModel extends ChangeNotifier {
     _notify();
 
     try {
-      final image = await camera.takePicture();
+      final image = await _cameraManager.takePicture(
+        this,
+        flashMode: _flashMode,
+      );
+      _camera = _cameraManager.controllerFor(this);
       final capturedAt = DateTime.now().toUtc();
       final photo = File(image.path);
       final reportId = _uuid.v4();
@@ -315,7 +321,7 @@ class ReportViewModel extends ChangeNotifier {
     _actionError = null;
     _uploadProgress = 0;
     _notify();
-    if (_camera == null) {
+    if (_camera == null || _camera?.value.isInitialized != true) {
       unawaited(initializeCamera());
     }
   }
@@ -323,8 +329,8 @@ class ReportViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    final camera = _camera;
-    if (camera != null) unawaited(camera.dispose());
+    _camera = null;
+    unawaited(_cameraManager.release(this));
     unawaited(_detector.close());
     super.dispose();
   }

@@ -37,8 +37,8 @@ class _ReportScreenState extends State<ReportScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused) {
+    // Only release on `paused` (backgrounded), not `inactive` (permission dialogs).
+    if (state == AppLifecycleState.paused) {
       unawaited(widget.viewModel.handleLifecycleChange(true));
     } else if (state == AppLifecycleState.resumed) {
       unawaited(widget.viewModel.handleLifecycleChange(false));
