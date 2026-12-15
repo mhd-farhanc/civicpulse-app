@@ -1,0 +1,331 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../../data/models/report_receipt.dart';
+import '../../../data/repositories/civicpulse_repository.dart';
+import '../../../data/services/location_service.dart';
+import '../../../data/services/pothole_detector.dart';
+
+String _newCitizenToken() {
+  final random = Random.secure();
+  return List.generate(
+    32,
+    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+}
+
+/// Manages camera-only pothole capture, on-device AI verification, GPS, and upload.
+class ReportViewModel extends ChangeNotifier {
+  ReportViewModel({
+    required this._repository,
+    PotholeDetector? detector,
+    this.onReceiptCreated,
+  }) : _detector = detector ?? PotholeDetector();
+
+  final CivicPulseRepository _repository;
+  final PotholeDetector _detector;
+  final Uuid _uuid = const Uuid();
+  final void Function(ReportReceipt receipt)? onReceiptCreated;
+
+  CameraController? _camera;
+  CameraController? get camera => _camera;
+
+  FlashMode _flashMode = FlashMode.off;
+  FlashMode get flashMode => _flashMode;
+
+  File? _photo;
+  File? get photo => _photo;
+
+  DateTime? _capturedAt;
+  String? _deviceReportId;
+  String? _citizenToken;
+
+  PotholeDetection? _detection;
+  PotholeDetection? get detection => _detection;
+
+  Position? _position;
+  Position? get position => _position;
+
+  ReportReceipt? _receipt;
+  ReportReceipt? get receipt => _receipt;
+
+  String? _cameraError;
+  String? get cameraError => _cameraError;
+
+  String? _modelError;
+  String? get modelError => _modelError;
+
+  String? _actionError;
+  String? get actionError => _actionError;
+
+  bool _modelLoading = true;
+  bool get modelLoading => _modelLoading;
+
+  bool _cameraLoading = true;
+  bool get cameraLoading => _cameraLoading;
+
+  bool _processing = false;
+  bool get processing => _processing;
+
+  bool _uploading = false;
+  bool get uploading => _uploading;
+
+  double _uploadProgress = 0;
+  double get uploadProgress => _uploadProgress;
+
+  bool _disposed = false;
+
+  bool get canCapture =>
+      _camera?.value.isInitialized == true &&
+      !_cameraLoading &&
+      !_modelLoading &&
+      _modelError == null &&
+      !_processing;
+
+  bool get canUpload =>
+      _photo != null &&
+      _detection?.accepted == true &&
+      _position != null &&
+      _receipt == null &&
+      !_processing &&
+      !_uploading;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> initialize() async {
+    await Future.wait([_initializeDetector(), initializeCamera()]);
+  }
+
+  Future<void> _initializeDetector() async {
+    try {
+      await _detector.initialize();
+      _modelLoading = false;
+      _modelError = null;
+    } catch (error) {
+      _modelLoading = false;
+      _modelError = 'Could not load the bundled pothole model: $error';
+    }
+    _notify();
+  }
+
+  Future<void> initializeCamera() async {
+    if (_cameraLoading && _camera != null) return;
+    _cameraLoading = true;
+    _cameraError = null;
+    _notify();
+
+    try {
+      final cameras = await availableCameras();
+      if (cameras.isEmpty) {
+        throw CameraException('NoCamera', 'No camera is available.');
+      }
+      final back = cameras.where(
+        (item) => item.lensDirection == CameraLensDirection.back,
+      );
+      final controller = CameraController(
+        back.isNotEmpty ? back.first : cameras.first,
+        ResolutionPreset.high,
+        enableAudio: false,
+      );
+      await controller.initialize();
+      try {
+        await controller.setFlashMode(_flashMode);
+      } catch (_) {
+        // Ignore on devices/emulators that do not expose flash modes.
+      }
+      if (_disposed) {
+        await controller.dispose();
+        return;
+      }
+      final previous = _camera;
+      _camera = controller;
+      _cameraLoading = false;
+      _notify();
+      await previous?.dispose();
+    } on CameraException catch (error) {
+      _cameraLoading = false;
+      _cameraError = _friendlyCameraError(error);
+      _notify();
+    } catch (error) {
+      _cameraLoading = false;
+      _cameraError = 'Could not start the camera: $error';
+      _notify();
+    }
+  }
+
+  String _friendlyCameraError(CameraException error) {
+    if (error.code == 'CameraAccessDenied' ||
+        error.code == 'CameraAccessDeniedWithoutPrompt') {
+      return 'Camera permission is needed to capture a pothole. Enable camera access in Android settings.';
+    }
+    return error.description ?? 'Camera unavailable (${error.code}).';
+  }
+
+  Future<void> cycleFlashMode() async {
+    final controller = _camera;
+    if (controller == null || !controller.value.isInitialized) return;
+    final next = switch (_flashMode) {
+      FlashMode.off => FlashMode.auto,
+      FlashMode.auto => FlashMode.torch,
+      _ => FlashMode.off,
+    };
+    try {
+      await controller.setFlashMode(next);
+      _flashMode = next;
+      _notify();
+    } catch (_) {
+      // Unsupported flash mode on this hardware.
+    }
+  }
+
+  Future<void> handleLifecycleChange(bool paused) async {
+    final camera = _camera;
+    if (paused) {
+      _camera = null;
+      _notify();
+      if (camera != null) {
+        await camera.dispose();
+      }
+    } else if (_photo == null) {
+      await initializeCamera();
+    }
+  }
+
+  Future<void> captureAndDetect() async {
+    final camera = _camera;
+    if (!canCapture || camera == null) return;
+
+    _processing = true;
+    _actionError = null;
+    _photo = null;
+    _position = null;
+    _detection = null;
+    _receipt = null;
+    _notify();
+
+    try {
+      final image = await camera.takePicture();
+      final capturedAt = DateTime.now().toUtc();
+      final photo = File(image.path);
+      final reportId = _uuid.v4();
+
+      _photo = photo;
+      _capturedAt = capturedAt;
+      _deviceReportId = reportId;
+      _citizenToken = _newCitizenToken();
+      _notify();
+
+      final detection = await _detector.detect(photo);
+      _detection = detection;
+      if (!detection.accepted) {
+        _actionError =
+            'No pothole reached the 70% detection threshold. Retake a clear road photo to try again.';
+        _notify();
+        return;
+      }
+      _notify();
+
+      final position = await _repository.acquireVerifiedPosition(
+        deniedReason:
+            'Location permission was denied. Allow location to attach coordinates to this report.',
+      );
+      _position = position;
+      _actionError = null;
+    } on LocationRequirementException catch (error) {
+      _actionError = error.message;
+    } catch (error) {
+      _actionError = 'Capture or detection failed: $error';
+    } finally {
+      _processing = false;
+      _notify();
+    }
+  }
+
+  Future<void> retryGps() async {
+    if (_processing || _detection?.accepted != true) return;
+    _processing = true;
+    _actionError = null;
+    _notify();
+
+    try {
+      _position = await _repository.acquireVerifiedPosition(
+        deniedReason:
+            'Location permission was denied. Allow location to attach coordinates to this report.',
+      );
+      _actionError = null;
+    } on LocationRequirementException catch (error) {
+      _actionError = error.message;
+    } catch (error) {
+      _actionError = 'Could not obtain GPS: $error';
+    } finally {
+      _processing = false;
+      _notify();
+    }
+  }
+
+  Future<void> uploadReport() async {
+    if (!canUpload) return;
+    _uploading = true;
+    _uploadProgress = 0;
+    _actionError = null;
+    _notify();
+
+    try {
+      final receipt = await _repository.uploadCitizenReport(
+        photo: _photo!,
+        latitude: _position!.latitude,
+        longitude: _position!.longitude,
+        gpsAccuracy: _position!.accuracy,
+        capturedAt: _capturedAt!,
+        detectionConfidence: _detection!.confidence,
+        deviceReportId: _deviceReportId!,
+        receiptToken: _citizenToken!,
+        onProgress: (progress) {
+          _uploadProgress = progress;
+          _notify();
+        },
+      );
+      _receipt = receipt;
+      onReceiptCreated?.call(receipt);
+    } catch (error) {
+      _actionError = error.toString();
+    } finally {
+      _uploading = false;
+      _notify();
+    }
+  }
+
+  void retakePhoto() {
+    if (_processing || _uploading) return;
+    _photo = null;
+    _capturedAt = null;
+    _deviceReportId = null;
+    _citizenToken = null;
+    _detection = null;
+    _position = null;
+    _receipt = null;
+    _actionError = null;
+    _uploadProgress = 0;
+    _notify();
+    if (_camera == null) {
+      unawaited(initializeCamera());
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    final camera = _camera;
+    if (camera != null) unawaited(camera.dispose());
+    unawaited(_detector.close());
+    super.dispose();
+  }
+}
