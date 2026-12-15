@@ -7,6 +7,7 @@ import 'data/models/app_settings.dart';
 import 'data/models/report_receipt.dart';
 import 'data/repositories/civicpulse_repository.dart';
 import 'ui/core/theme.dart';
+import 'ui/core/widgets/civic_pulse_logo.dart';
 import 'ui/core/widgets/settings_sheet.dart';
 import 'ui/features/admin/admin_screen.dart';
 import 'ui/features/admin/admin_view_model.dart';
@@ -190,23 +191,11 @@ class _MainShell extends StatelessWidget {
           backgroundColor: Colors.transparent,
           appBar: AppBar(
             titleSpacing: 16,
-            title: Row(
+            title: const Row(
               children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: scheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.radar_rounded,
-                    color: scheme.onPrimaryContainer,
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                const Text('CivicPulse'),
+                CivicPulseLogo(size: 40),
+                SizedBox(width: 10),
+                Text('CivicPulse'),
               ],
             ),
             actions: [

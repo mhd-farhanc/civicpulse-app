@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../../data/models/worker_models.dart';
 import '../../core/formatters.dart';
 import '../../core/widgets/camera_viewfinder.dart';
+import '../../core/widgets/civic_pulse_logo.dart';
 import '../../core/widgets/feedback_banner.dart';
 import '../../core/widgets/status_chip.dart';
 import 'worker_view_model.dart';
@@ -66,14 +67,7 @@ class _WorkerScreenState extends State<WorkerScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            CircleAvatar(
-                              radius: 24,
-                              backgroundColor: scheme.primaryContainer,
-                              child: Icon(
-                                Icons.engineering_rounded,
-                                color: scheme.onPrimaryContainer,
-                              ),
-                            ),
+                            const CivicPulseLogo(size: 56),
                             const SizedBox(height: 16),
                             Text(
                               'Field worker sign in',

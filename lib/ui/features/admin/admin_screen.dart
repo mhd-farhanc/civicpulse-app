@@ -9,6 +9,7 @@ import '../../../data/models/pothole_report.dart';
 import '../../core/formatters.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/authenticated_image.dart';
+import '../../core/widgets/civic_pulse_logo.dart';
 import '../../core/widgets/feedback_banner.dart';
 import '../../core/widgets/status_chip.dart';
 import 'admin_view_model.dart';
@@ -97,14 +98,7 @@ class _AdminScreenState extends State<AdminScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            CircleAvatar(
-                              radius: 24,
-                              backgroundColor: scheme.primaryContainer,
-                              child: Icon(
-                                Icons.admin_panel_settings_rounded,
-                                color: scheme.onPrimaryContainer,
-                              ),
-                            ),
+                            const CivicPulseLogo(size: 56),
                             const SizedBox(height: 16),
                             Text(
                               'Admin console sign in',

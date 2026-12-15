@@ -75,6 +75,8 @@ flutter:
     - assets/models/best.tflite
     - assets/images/bg_light.jpg
     - assets/images/bg_dark.jpg
+    - assets/images/logo_light.jpg
+    - assets/images/logo_dark.jpg
 
   # To add assets to your application, add an assets section, like this:
   # assets:
