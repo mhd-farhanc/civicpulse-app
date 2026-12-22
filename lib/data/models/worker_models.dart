@@ -45,6 +45,8 @@ class WorkerTicket {
     required this.status,
     required this.uploadedAt,
     required this.imageUrl,
+    this.description = '',
+    this.reporterName = '',
   });
 
   final String reportId;
@@ -55,6 +57,8 @@ class WorkerTicket {
   final String status;
   final DateTime uploadedAt;
   final String imageUrl;
+  final String description;
+  final String reporterName;
 
   factory WorkerTicket.fromJson(Map<String, dynamic> json) {
     return WorkerTicket(
@@ -69,6 +73,8 @@ class WorkerTicket {
           ? DateTime.parse(json['uploaded_at'] as String)
           : DateTime.now().toUtc(),
       imageUrl: (json['image_url'] as String?) ?? '',
+      description: (json['description'] as String?) ?? '',
+      reporterName: (json['reporter_name'] as String?) ?? '',
     );
   }
 }

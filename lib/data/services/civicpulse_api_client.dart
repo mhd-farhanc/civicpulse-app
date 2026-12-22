@@ -8,6 +8,7 @@ import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/app_settings.dart';
+import '../models/citizen_profile.dart';
 import '../models/citizen_report_status.dart';
 import '../models/dashboard_summary.dart';
 import '../models/pothole_report.dart';
@@ -202,6 +203,10 @@ class CivicPulseApiClient {
     required String receiptToken,
     required String mobileApiToken,
     required void Function(double progress) onProgress,
+    String description = '',
+    List<ExtraAnglePhoto> extraAngles = const [],
+    AuthUserSession? session,
+    int civicScoreAwarded = 0,
   }) async {
     if (mobileApiToken.trim().isEmpty) {
       throw const CivicPulseApiException(
@@ -212,23 +217,54 @@ class CivicPulseApiClient {
 
     try {
       final uploadBytes = await _prepareJpegBytes(photo);
+      final isGuest = session?.isGuest ?? true;
+      final formData = FormData.fromMap({
+        'image': MultipartFile.fromBytes(
+          uploadBytes,
+          filename: 'pothole_$deviceReportId.jpg',
+          contentType: DioMediaType('image', 'jpeg'),
+        ),
+        'latitude': latitude.toString(),
+        'longitude': longitude.toString(),
+        'gps_accuracy': gpsAccuracy.toString(),
+        'captured_at': capturedAt.toUtc().toIso8601String(),
+        'detection_confidence': detectionConfidence.toStringAsFixed(6),
+        'detection_model': PotholeDetector.modelId,
+        'device_report_id': deviceReportId,
+        'receipt_token': receiptToken,
+        'description': description.trim(),
+        'reporter_uid': session?.uid ?? '',
+        'reporter_name': session?.displayName ?? '',
+        'reporter_email': session?.email ?? '',
+        'reporter_provider': session?.authProvider ?? '',
+        'reporter_is_guest': isGuest.toString(),
+        'civic_score_awarded':
+            (isGuest ? 0 : civicScoreAwarded.clamp(0, 25)).toString(),
+      });
+
+      final limitedExtras = extraAngles.take(CivicScoreRules.maxExtraAngles);
+      var extraIndex = 0;
+      for (final angle in limitedExtras) {
+        final file = File(angle.localPath);
+        if (!file.existsSync()) continue;
+        final extraBytes = await _prepareJpegBytes(file);
+        formData.files.add(
+          MapEntry(
+            'extra_images',
+            MultipartFile.fromBytes(
+              extraBytes,
+              filename: 'extra_${deviceReportId}_$extraIndex.jpg',
+              contentType: DioMediaType('image', 'jpeg'),
+            ),
+          ),
+        );
+        formData.fields.add(MapEntry('extra_image_labels', angle.label));
+        extraIndex++;
+      }
+
       final response = await _dio.post<Map<String, dynamic>>(
         '/api/mobile/reports',
-        data: FormData.fromMap({
-          'image': MultipartFile.fromBytes(
-            uploadBytes,
-            filename: 'pothole_$deviceReportId.jpg',
-            contentType: DioMediaType('image', 'jpeg'),
-          ),
-          'latitude': latitude.toString(),
-          'longitude': longitude.toString(),
-          'gps_accuracy': gpsAccuracy.toString(),
-          'captured_at': capturedAt.toUtc().toIso8601String(),
-          'detection_confidence': detectionConfidence.toStringAsFixed(6),
-          'detection_model': PotholeDetector.modelId,
-          'device_report_id': deviceReportId,
-          'receipt_token': receiptToken,
-        }),
+        data: formData,
         options: Options(
           headers: {'Authorization': 'Bearer ${mobileApiToken.trim()}'},
         ),

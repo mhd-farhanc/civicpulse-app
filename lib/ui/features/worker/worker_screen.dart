@@ -350,6 +350,17 @@ class _WorkerTicketCard extends StatelessWidget {
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
+                    if (ticket.description.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        ticket.description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 4),
                     Text(
                       'Uploaded ${formatRelativeTime(ticket.uploadedAt)} · Tap to capture proof',

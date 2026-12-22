@@ -11,10 +11,11 @@ const String _kGoogleServerClientId =
     '205186113699-hnvrj98900jcvoqgq9qsspqi50ec50ua.apps.googleusercontent.com';
 
 class AuthFailureException implements Exception {
-  const AuthFailureException(this.message, {this.cancelled = false});
+  const AuthFailureException(this.message, {this.cancelled = false, this.code});
 
   final String message;
   final bool cancelled;
+  final String? code;
 
   @override
   String toString() => message;
@@ -69,7 +70,10 @@ class FirebaseAuthService {
       debugPrint('GoogleSignInException: ${e.code} ${e.description}');
       throw AuthFailureException(_friendlyGoogleError(e));
     } on FirebaseAuthException catch (e) {
-      throw AuthFailureException(_friendlyFirebaseAuthError(e));
+      throw AuthFailureException(
+        _friendlyFirebaseAuthError(e),
+        code: e.code,
+      );
     }
   }
 
@@ -97,7 +101,10 @@ class FirebaseAuthService {
       }
       return session;
     } on FirebaseAuthException catch (e) {
-      throw AuthFailureException(_friendlyFirebaseAuthError(e));
+      throw AuthFailureException(
+        _friendlyFirebaseAuthError(e),
+        code: e.code,
+      );
     }
   }
 
@@ -136,7 +143,10 @@ class FirebaseAuthService {
       }
       return session;
     } on FirebaseAuthException catch (e) {
-      throw AuthFailureException(_friendlyFirebaseAuthError(e));
+      throw AuthFailureException(
+        _friendlyFirebaseAuthError(e),
+        code: e.code,
+      );
     }
   }
 
@@ -148,7 +158,10 @@ class FirebaseAuthService {
     try {
       await _firebaseAuth.sendPasswordResetEmail(email: trimmedEmail);
     } on FirebaseAuthException catch (e) {
-      throw AuthFailureException(_friendlyFirebaseAuthError(e));
+      throw AuthFailureException(
+        _friendlyFirebaseAuthError(e),
+        code: e.code,
+      );
     }
   }
 
@@ -161,7 +174,10 @@ class FirebaseAuthService {
       }
       return session;
     } on FirebaseAuthException catch (e) {
-      throw AuthFailureException(_friendlyFirebaseAuthError(e));
+      throw AuthFailureException(
+        _friendlyFirebaseAuthError(e),
+        code: e.code,
+      );
     }
   }
 

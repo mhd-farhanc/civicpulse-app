@@ -2,6 +2,8 @@ import 'package:civicpulse_flutter/app.dart';
 import 'package:civicpulse_flutter/data/models/app_settings.dart';
 import 'package:civicpulse_flutter/data/models/citizen_profile.dart';
 import 'package:civicpulse_flutter/data/models/citizen_report_status.dart';
+import 'package:civicpulse_flutter/data/models/dashboard_summary.dart';
+import 'package:civicpulse_flutter/data/models/pothole_report.dart';
 import 'package:civicpulse_flutter/data/models/worker_models.dart';
 import 'package:civicpulse_flutter/data/repositories/civicpulse_repository.dart';
 import 'package:civicpulse_flutter/data/services/civicpulse_api_client.dart';
@@ -32,11 +34,40 @@ class _FakeStorageService extends StorageService {
 class _FakeApiClient extends CivicPulseApiClient {
   _FakeApiClient() : super(baseUrl: defaultApiBaseUrl);
 
+  String? _loggedInAdmin;
+
   @override
   Future<void> ensurePersistentCookies() async {}
 
   @override
-  Future<String?> checkAdminSession() async => null;
+  Future<String?> checkAdminSession() async => _loggedInAdmin;
+
+  @override
+  Future<String> adminLogin({
+    required String email,
+    required String password,
+  }) async {
+    _loggedInAdmin = email;
+    return email;
+  }
+
+  @override
+  Future<void> adminLogout() async {
+    _loggedInAdmin = null;
+  }
+
+  @override
+  Future<DashboardSummary> getAdminDashboard() async =>
+      const DashboardSummary.empty();
+
+  @override
+  Future<List<PotholeReport>> getAdminReports({
+    String? status,
+    String? search,
+  }) async => const [];
+
+  @override
+  Future<List<WorkerProfile>> getAdminWorkers() async => const [];
 }
 
 class _FakeAuthService extends FirebaseAuthService {
@@ -155,5 +186,54 @@ void main() {
 
     expect(find.text('1. Photo'), findsOneWidget);
     expect(find.text('Guest'), findsOneWidget);
+    expect(find.text('Report'), findsOneWidget);
+    expect(find.text('Track'), findsOneWidget);
+    expect(find.text('Worker'), findsNothing);
+    expect(find.text('Admin'), findsNothing);
+  });
+
+  testWidgets('Authority Admin login unlocks Worker and Admin tabs', (
+    WidgetTester tester,
+  ) async {
+    final repository = CivicPulseRepository(
+      apiClient: _FakeApiClient(),
+      storage: _FakeStorageService(),
+      locationService: LocationService(),
+    );
+    final authService = _FakeAuthService();
+
+    await tester.pumpWidget(
+      CivicPulseApp(
+        repository: repository,
+        initialSettings: AppSettings.defaults(),
+        authService: authService,
+        skipHardwareInit: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Admin'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Admin'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Authority Admin login unlocks Worker & Admin sections.'),
+      findsOneWidget,
+    );
+
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'authority@localbody.gov.in');
+    await tester.enterText(fields.at(1), 'secret-admin-pass');
+    await tester.tap(find.text('Sign In as Authority Admin'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Report'), findsOneWidget);
+    expect(find.text('Track'), findsOneWidget);
+    expect(find.text('Worker'), findsOneWidget);
+    expect(find.text('Admin'), findsNWidgets(2));
   });
 }

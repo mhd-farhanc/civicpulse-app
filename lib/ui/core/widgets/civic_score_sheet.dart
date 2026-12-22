@@ -11,11 +11,13 @@ class CivicScoreSheet extends StatelessWidget {
     required this.session,
     required this.profile,
     required this.authService,
+    this.onSignOut,
   });
 
   final AuthUserSession session;
   final CitizenUserProfile? profile;
   final FirebaseAuthService authService;
+  final Future<void> Function()? onSignOut;
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +49,11 @@ class CivicScoreSheet extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        session.isGuest
+                        session.isAuthorityAdmin
+                            ? (session.email.isNotEmpty
+                                ? 'Authority Admin • ${session.email}'
+                                : 'Authority Admin Access')
+                            : session.isGuest
                             ? 'Guest mode • Points not saved'
                             : (session.email.isNotEmpty
                                 ? session.email
@@ -63,7 +69,70 @@ class CivicScoreSheet extends StatelessWidget {
             ),
             const SizedBox(height: 18),
 
-            if (session.isGuest) ...[
+            if (session.isAuthorityAdmin) ...[
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: scheme.primary.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.admin_panel_settings_rounded,
+                          color: scheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Authority Operations Enabled',
+                            style: textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'You are signed in with administrator authority credentials. Worker and Admin tabs are unlocked in this session.',
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  Navigator.of(context).pop();
+                  if (onSignOut != null) {
+                    await onSignOut!();
+                  } else {
+                    await authService.signOut();
+                  }
+                },
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(54),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                icon: const Icon(Icons.logout_rounded),
+                label: const Text(
+                  'Sign Out Authority Account',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ] else if (session.isGuest) ...[
               Container(
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
@@ -259,7 +328,11 @@ class CivicScoreSheet extends StatelessWidget {
               OutlinedButton.icon(
                 onPressed: () async {
                   Navigator.of(context).pop();
-                  await authService.signOut();
+                  if (onSignOut != null) {
+                    await onSignOut!();
+                  } else {
+                    await authService.signOut();
+                  }
                 },
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(54),

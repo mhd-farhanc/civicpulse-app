@@ -730,6 +730,78 @@ class _ReportDetailSheet extends StatelessWidget {
                   loader: () => viewModel.fetchImage(report.imageUrl),
                   height: 210,
                 ),
+                if (report.extraImages.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Additional angle photos (${report.extraImages.length})',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 132,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: report.extraImages.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 10),
+                      itemBuilder: (context, index) {
+                        final angle = report.extraImages[index];
+                        return SizedBox(
+                          width: 150,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: AuthenticatedImage(
+                                  cacheKey: angle.imageUrl,
+                                  loader: () =>
+                                      viewModel.fetchImage(angle.imageUrl),
+                                  height: 104,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                angle.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+                if (report.description.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Citizen description',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            report.description,
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 14),
                 Card(
                   child: Padding(
@@ -776,6 +848,22 @@ class _ReportDetailSheet extends StatelessWidget {
                         const Divider(height: 18),
                         _MetaGrid(
                           items: [
+                            (
+                              'Submitted by',
+                              report.reporterIsGuest
+                                  ? 'Guest citizen'
+                                  : (report.reporterName.isNotEmpty
+                                        ? report.reporterName
+                                        : (report.reporterEmail.isNotEmpty
+                                              ? report.reporterEmail
+                                              : 'Citizen')),
+                            ),
+                            (
+                              'CivicScore',
+                              report.reporterIsGuest
+                                  ? '0 pts (Guest)'
+                                  : '+${report.civicScoreAwarded} pts',
+                            ),
                             (
                               'GPS accuracy',
                               '${report.gpsAccuracy.toStringAsFixed(1)} m',

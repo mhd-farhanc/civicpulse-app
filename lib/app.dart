@@ -90,10 +90,21 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
     final wasSignedIn = _session != null;
     final nowSignedIn = next != null;
     if (mounted) {
-      setState(() => _session = next);
+      setState(() {
+        _session = next;
+        if (next != null && !next.isAuthorityAdmin && _tabIndex > 1) {
+          _tabIndex = 0;
+        }
+      });
     }
-    if (next != null && !next.isGuest && widget.civicScoreService != null) {
+    if (next != null &&
+        !next.isGuest &&
+        !next.isAuthorityAdmin &&
+        widget.civicScoreService != null) {
       unawaited(widget.civicScoreService!.ensureUserProfile(next));
+    }
+    if (next != null && next.isAuthorityAdmin) {
+      unawaited(_adminViewModel.initialize());
     }
     if (!widget.skipHardwareInit && !wasSignedIn && nowSignedIn) {
       unawaited(_reportViewModel.initialize());
@@ -104,10 +115,56 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
     }
   }
 
+  Future<AuthUserSession> _handleAuthorityLogin({
+    required String email,
+    required String password,
+  }) async {
+    try {
+      final adminEmail = await widget.repository.adminLogin(
+        email: email,
+        password: password,
+      );
+      return AuthUserSession(
+        uid: 'authority:$adminEmail',
+        isGuest: true,
+        isAuthorityAdmin: true,
+        authProvider: 'authority',
+        displayName: 'Authority Admin',
+        email: adminEmail,
+      );
+    } catch (error) {
+      throw AuthFailureException(error.toString());
+    }
+  }
+
+  Future<void> _handleSignOut() async {
+    final wasAuthority = _session?.isAuthorityAdmin == true;
+    if (wasAuthority) {
+      await _adminViewModel.logout();
+    }
+    await widget.authService?.signOut();
+    _onSessionChanged(null);
+  }
+
   Future<void> _bootstrap() async {
     final loaded = await widget.repository.initialize();
     if (mounted) {
       setState(() => _settings = loaded);
+    }
+    if (!widget.skipAuthGate && _session == null) {
+      final savedAdminEmail = await widget.repository.checkAdminSession();
+      if (savedAdminEmail != null && mounted) {
+        _onSessionChanged(
+          AuthUserSession(
+            uid: 'authority:$savedAdminEmail',
+            isGuest: true,
+            isAuthorityAdmin: true,
+            authProvider: 'authority',
+            displayName: 'Authority Admin',
+            email: savedAdminEmail,
+          ),
+        );
+      }
     }
     final canRunCamera = widget.skipAuthGate || _session != null;
     if (!widget.skipHardwareInit && canRunCamera) {
@@ -115,11 +172,14 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
     }
     if (_session != null &&
         !_session!.isGuest &&
+        !_session!.isAuthorityAdmin &&
         widget.civicScoreService != null) {
       unawaited(widget.civicScoreService!.ensureUserProfile(_session!));
     }
     unawaited(_workerViewModel.initialize());
-    unawaited(_adminViewModel.initialize());
+    if (widget.skipAuthGate || _session?.isAuthorityAdmin == true) {
+      unawaited(_adminViewModel.initialize());
+    }
   }
 
   @override
@@ -190,6 +250,7 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
               ? AuthScreen(
                   authService: widget.authService!,
                   onSignedIn: _onSessionChanged,
+                  onAuthorityLogin: _handleAuthorityLogin,
                 )
               : _MainShell(
                   tabIndex: _tabIndex,
@@ -206,6 +267,9 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
                   session: _session,
                   authService: widget.authService,
                   civicScoreService: widget.civicScoreService,
+                  showAllRoleTabs:
+                      widget.skipAuthGate || (_session?.isAuthorityAdmin == true),
+                  onSignOut: _handleSignOut,
                 ),
         );
       },
@@ -228,6 +292,8 @@ class _MainShell extends StatelessWidget {
     this.session,
     this.authService,
     this.civicScoreService,
+    this.showAllRoleTabs = false,
+    this.onSignOut,
   });
 
   final int tabIndex;
@@ -243,6 +309,8 @@ class _MainShell extends StatelessWidget {
   final AuthUserSession? session;
   final FirebaseAuthService? authService;
   final CivicScoreFirestoreService? civicScoreService;
+  final bool showAllRoleTabs;
+  final Future<void> Function()? onSignOut;
 
   void _openCivicScoreSheet(
     BuildContext context,
@@ -260,6 +328,7 @@ class _MainShell extends StatelessWidget {
           session: activeSession,
           profile: profile,
           authService: auth,
+          onSignOut: onSignOut,
         ),
       ),
     );
@@ -303,7 +372,9 @@ class _MainShell extends StatelessWidget {
                   stream: civicScoreService?.watchUserProfile(session),
                   builder: (context, snapshot) {
                     final profile = snapshot.data;
-                    final label = session!.isGuest
+                    final label = session!.isAuthorityAdmin
+                        ? 'Admin'
+                        : session!.isGuest
                         ? 'Guest'
                         : '${profile?.civicScore ?? 0} pts';
                     return Padding(
@@ -319,7 +390,9 @@ class _MainShell extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                         ),
                         icon: Icon(
-                          session!.isGuest
+                          session!.isAuthorityAdmin
+                              ? Icons.admin_panel_settings_outlined
+                              : session!.isGuest
                               ? Icons.person_outline_rounded
                               : Icons.stars_rounded,
                           size: 18,
@@ -353,7 +426,9 @@ class _MainShell extends StatelessWidget {
             ],
           ),
           body: IndexedStack(
-            index: tabIndex,
+            index: showAllRoleTabs
+                ? tabIndex.clamp(0, 3)
+                : tabIndex.clamp(0, 1),
             children: [
               ReportScreen(
                 viewModel: reportViewModel,
@@ -361,8 +436,10 @@ class _MainShell extends StatelessWidget {
                 onOpenSettings: () => _openSettings(context),
               ),
               TrackScreen(viewModel: trackViewModel),
-              WorkerScreen(viewModel: workerViewModel),
-              AdminScreen(viewModel: adminViewModel),
+              if (showAllRoleTabs) ...[
+                WorkerScreen(viewModel: workerViewModel),
+                AdminScreen(viewModel: adminViewModel),
+              ],
             ],
           ),
           bottomNavigationBar: DecoratedBox(
@@ -375,29 +452,33 @@ class _MainShell extends StatelessWidget {
               ),
             ),
             child: NavigationBar(
-              selectedIndex: tabIndex,
+              selectedIndex: showAllRoleTabs
+                  ? tabIndex.clamp(0, 3)
+                  : tabIndex.clamp(0, 1),
               onDestinationSelected: onTabSelected,
-              destinations: const [
-                NavigationDestination(
+              destinations: [
+                const NavigationDestination(
                   icon: Icon(Icons.add_a_photo_outlined),
                   selectedIcon: Icon(Icons.add_a_photo_rounded),
                   label: 'Report',
                 ),
-                NavigationDestination(
+                const NavigationDestination(
                   icon: Icon(Icons.fact_check_outlined),
                   selectedIcon: Icon(Icons.fact_check_rounded),
                   label: 'Track',
                 ),
-                NavigationDestination(
-                  icon: Icon(Icons.engineering_outlined),
-                  selectedIcon: Icon(Icons.engineering_rounded),
-                  label: 'Worker',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.admin_panel_settings_outlined),
-                  selectedIcon: Icon(Icons.admin_panel_settings_rounded),
-                  label: 'Admin',
-                ),
+                if (showAllRoleTabs) ...const [
+                  NavigationDestination(
+                    icon: Icon(Icons.engineering_outlined),
+                    selectedIcon: Icon(Icons.engineering_rounded),
+                    label: 'Worker',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.admin_panel_settings_outlined),
+                    selectedIcon: Icon(Icons.admin_panel_settings_rounded),
+                    label: 'Admin',
+                  ),
+                ],
               ],
             ),
           ),

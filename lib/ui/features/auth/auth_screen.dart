@@ -6,23 +6,30 @@ import '../../core/widgets/civic_background.dart';
 import '../../core/widgets/civic_pulse_logo.dart';
 import '../../core/widgets/feedback_banner.dart';
 
-/// Senior-friendly sign-in screen supporting Google (Gmail), Email/Password, and Guest mode.
+enum _EmailAuthMode { signIn, signUp, authority }
+
+/// Senior-friendly sign-in screen supporting Google (Gmail), Email/Password, Authority Admin, and Guest mode.
 class AuthScreen extends StatefulWidget {
   const AuthScreen({
     super.key,
     required this.authService,
     this.onSignedIn,
+    this.onAuthorityLogin,
   });
 
   final FirebaseAuthService authService;
   final ValueChanged<AuthUserSession>? onSignedIn;
+  final Future<AuthUserSession> Function({
+    required String email,
+    required String password,
+  })? onAuthorityLogin;
 
   @override
   State<AuthScreen> createState() => _AuthScreenState();
 }
 
 class _AuthScreenState extends State<AuthScreen> {
-  bool _createAccountMode = false;
+  _EmailAuthMode _mode = _EmailAuthMode.signIn;
   bool _obscurePassword = true;
   bool _busy = false;
   String? _errorMessage;
@@ -46,18 +53,46 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Future<void> _handleEmailSubmit() async {
     FocusScope.of(context).unfocus();
-    await _runAuthAction(() {
-      if (_createAccountMode) {
+    await _runAuthAction(() async {
+      if (_mode == _EmailAuthMode.signUp) {
         return widget.authService.registerWithEmail(
           displayName: _nameCtrl.text,
           email: _emailCtrl.text,
           password: _passwordCtrl.text,
         );
       }
-      return widget.authService.signInWithEmail(
-        email: _emailCtrl.text,
-        password: _passwordCtrl.text,
-      );
+      if (_mode == _EmailAuthMode.authority) {
+        final handler = widget.onAuthorityLogin;
+        if (handler == null) {
+          throw const AuthFailureException(
+            'Authority sign-in is unavailable in this configuration.',
+          );
+        }
+        return handler(
+          email: _emailCtrl.text.trim(),
+          password: _passwordCtrl.text,
+        );
+      }
+
+      try {
+        return await widget.authService.signInWithEmail(
+          email: _emailCtrl.text,
+          password: _passwordCtrl.text,
+        );
+      } on AuthFailureException catch (e) {
+        final handler = widget.onAuthorityLogin;
+        final canTryAuthority = handler != null &&
+            (e.code == 'user-not-found' || e.code == 'invalid-credential');
+        if (!canTryAuthority) rethrow;
+        try {
+          return await handler(
+            email: _emailCtrl.text.trim(),
+            password: _passwordCtrl.text,
+          );
+        } catch (_) {
+          rethrow;
+        }
+      }
     });
   }
 
@@ -275,33 +310,69 @@ class _AuthScreenState extends State<AuthScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            SegmentedButton<bool>(
+                            SegmentedButton<_EmailAuthMode>(
                               segments: const [
-                                ButtonSegment<bool>(
-                                  value: false,
+                                ButtonSegment<_EmailAuthMode>(
+                                  value: _EmailAuthMode.signIn,
                                   label: Text('Sign In'),
-                                  icon: Icon(Icons.login_rounded),
                                 ),
-                                ButtonSegment<bool>(
-                                  value: true,
+                                ButtonSegment<_EmailAuthMode>(
+                                  value: _EmailAuthMode.signUp,
                                   label: Text('Sign Up'),
-                                  icon: Icon(Icons.person_add_alt_1_rounded),
+                                ),
+                                ButtonSegment<_EmailAuthMode>(
+                                  value: _EmailAuthMode.authority,
+                                  label: Text('Admin'),
                                 ),
                               ],
-                              selected: <bool>{_createAccountMode},
+                              selected: <_EmailAuthMode>{_mode},
                               onSelectionChanged: _busy
                                   ? null
                                   : (values) {
                                       setState(() {
-                                        _createAccountMode = values.first;
+                                        _mode = values.first;
                                         _errorMessage = null;
                                         _infoMessage = null;
                                       });
                                     },
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 14),
 
-                            if (_createAccountMode) ...[
+                            if (_mode == _EmailAuthMode.authority) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: scheme.primaryContainer
+                                      .withValues(alpha: 0.65),
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.admin_panel_settings_outlined,
+                                      color: scheme.primary,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Authority Admin login unlocks Worker & Admin sections.',
+                                        style: textTheme.bodySmall?.copyWith(
+                                          color: scheme.onPrimaryContainer,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+
+                            if (_mode == _EmailAuthMode.signUp) ...[
                               TextField(
                                 controller: _nameCtrl,
                                 enabled: !_busy,
@@ -369,7 +440,7 @@ class _AuthScreenState extends State<AuthScreen> {
                               ),
                             ),
 
-                            if (!_createAccountMode) ...[
+                            if (_mode == _EmailAuthMode.signIn) ...[
                               Align(
                                 alignment: Alignment.centerRight,
                                 child: TextButton(
@@ -401,13 +472,17 @@ class _AuthScreenState extends State<AuthScreen> {
                                       ),
                                     )
                                   : Icon(
-                                      _createAccountMode
+                                      _mode == _EmailAuthMode.signUp
                                           ? Icons.check_circle_outline
+                                          : _mode == _EmailAuthMode.authority
+                                          ? Icons.admin_panel_settings_outlined
                                           : Icons.mail_lock_outlined,
                                     ),
                               label: Text(
-                                _createAccountMode
+                                _mode == _EmailAuthMode.signUp
                                     ? 'Create Free Account'
+                                    : _mode == _EmailAuthMode.authority
+                                    ? 'Sign In as Authority Admin'
                                     : 'Sign In with Email',
                                 style: const TextStyle(
                                   fontSize: 16,

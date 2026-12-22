@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:geolocator/geolocator.dart';
 
 import '../models/app_settings.dart';
+import '../models/citizen_profile.dart';
 import '../models/citizen_report_status.dart';
 import '../models/dashboard_summary.dart';
 import '../models/pothole_report.dart';
@@ -73,6 +74,10 @@ class CivicPulseRepository {
     required String deviceReportId,
     required String receiptToken,
     required void Function(double progress) onProgress,
+    String description = '',
+    List<ExtraAnglePhoto> extraAngles = const [],
+    AuthUserSession? session,
+    int civicScoreAwarded = 0,
   }) async {
     final receipt = await _api.uploadReport(
       photo: photo,
@@ -85,6 +90,10 @@ class CivicPulseRepository {
       receiptToken: receiptToken,
       mobileApiToken: _settings.mobileApiToken,
       onProgress: onProgress,
+      description: description,
+      extraAngles: extraAngles,
+      session: session,
+      civicScoreAwarded: civicScoreAwarded,
     );
     await _storage.addSavedReceipt(
       SavedReceipt(

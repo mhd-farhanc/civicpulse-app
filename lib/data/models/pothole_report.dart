@@ -1,3 +1,21 @@
+/// Extra angle image attached by citizen to a verified pothole report.
+class ExtraReportAngle {
+  const ExtraReportAngle({
+    required this.label,
+    required this.imageUrl,
+  });
+
+  final String label;
+  final String imageUrl;
+
+  factory ExtraReportAngle.fromJson(Map<String, dynamic> json) {
+    return ExtraReportAngle(
+      label: (json['label'] as String?) ?? 'Extra angle',
+      imageUrl: (json['image_url'] as String?) ?? '',
+    );
+  }
+}
+
 /// Full pothole report record used in Admin Operations and Worker views.
 class PotholeReport {
   const PotholeReport({
@@ -22,6 +40,13 @@ class PotholeReport {
     this.resolutionDistanceMetres,
     this.resolutionAllowedRadiusMetres,
     this.resolutionImageUrl = '',
+    this.description = '',
+    this.extraImages = const [],
+    this.reporterName = '',
+    this.reporterEmail = '',
+    this.reporterProvider = '',
+    this.reporterIsGuest = true,
+    this.civicScoreAwarded = 0,
   });
 
   final String reportId;
@@ -45,6 +70,13 @@ class PotholeReport {
   final double? resolutionAllowedRadiusMetres;
   final String resolutionImageUrl;
   final String imageUrl;
+  final String description;
+  final List<ExtraReportAngle> extraImages;
+  final String reporterName;
+  final String reporterEmail;
+  final String reporterProvider;
+  final bool reporterIsGuest;
+  final int civicScoreAwarded;
 
   bool get hasResolutionProof => resolutionImageUrl.isNotEmpty;
 
@@ -54,6 +86,15 @@ class PotholeReport {
       resolutionDistanceMetres! <= resolutionAllowedRadiusMetres!;
 
   factory PotholeReport.fromJson(Map<String, dynamic> json) {
+    final rawExtras = json['extra_images'];
+    final extras = rawExtras is List
+        ? rawExtras
+            .whereType<Map<String, dynamic>>()
+            .map(ExtraReportAngle.fromJson)
+            .where((item) => item.imageUrl.isNotEmpty)
+            .toList()
+        : const <ExtraReportAngle>[];
+
     return PotholeReport(
       reportId: json['report_id'] as String,
       latitude: (json['latitude'] as num).toDouble(),
@@ -81,6 +122,13 @@ class PotholeReport {
           (json['resolution_allowed_radius_m'] as num?)?.toDouble(),
       resolutionImageUrl: (json['resolution_image_url'] as String?) ?? '',
       imageUrl: (json['image_url'] as String?) ?? '',
+      description: (json['description'] as String?) ?? '',
+      extraImages: extras,
+      reporterName: (json['reporter_name'] as String?) ?? '',
+      reporterEmail: (json['reporter_email'] as String?) ?? '',
+      reporterProvider: (json['reporter_provider'] as String?) ?? '',
+      reporterIsGuest: (json['reporter_is_guest'] as bool?) ?? true,
+      civicScoreAwarded: (json['civic_score_awarded'] as num?)?.toInt() ?? 0,
     );
   }
 }

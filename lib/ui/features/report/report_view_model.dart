@@ -372,6 +372,15 @@ class ReportViewModel extends ChangeNotifier {
     _notify();
 
     try {
+      final session = sessionProvider?.call();
+      final isCitizenScorable =
+          session != null && !session.isGuest && !session.isAuthorityAdmin;
+      final plannedAward = CivicScoreRules.calculateAward(
+        isGuest: !isCitizenScorable,
+        extraAngleCount: _extraAngles.length,
+        hasDescription: _description.trim().isNotEmpty,
+      );
+
       final receipt = await _repository.uploadCitizenReport(
         photo: _photo!,
         latitude: _position!.latitude,
@@ -385,10 +394,15 @@ class ReportViewModel extends ChangeNotifier {
           _uploadProgress = progress;
           _notify();
         },
+        description: _description,
+        extraAngles: _extraAngles,
+        session: session,
+        civicScoreAwarded: plannedAward.totalPoints,
       );
       _receipt = receipt;
-      final session = sessionProvider?.call();
-      if (civicScoreService != null && session != null) {
+      if (civicScoreService != null &&
+          session != null &&
+          !session.isAuthorityAdmin) {
         try {
           _lastAward = await civicScoreService!.recordReportEnhancementsAndScore(
             session: session,
