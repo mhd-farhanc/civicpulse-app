@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../../../data/models/citizen_profile.dart';
 import '../../../data/models/report_receipt.dart';
 import '../../core/formatters.dart';
 import '../../core/theme.dart';
@@ -29,10 +31,15 @@ class ReportScreen extends StatefulWidget {
 
 class _ReportScreenState extends State<ReportScreen>
     with WidgetsBindingObserver {
+  final ScrollController _scrollController = ScrollController();
+  final TextEditingController _descriptionCtrl = TextEditingController();
+  final FocusNode _descriptionFocus = FocusNode();
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _descriptionCtrl.text = widget.viewModel.description;
   }
 
   @override
@@ -48,7 +55,35 @@ class _ReportScreenState extends State<ReportScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _scrollController.dispose();
+    _descriptionCtrl.dispose();
+    _descriptionFocus.dispose();
     super.dispose();
+  }
+
+  void _startAngleCapture(String label) {
+    FocusScope.of(context).unfocus();
+    unawaited(widget.viewModel.startExtraAngleCapture(label: label));
+    if (_scrollController.hasClients) {
+      unawaited(
+        _scrollController.animateTo(
+          0,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOut,
+        ),
+      );
+    }
+  }
+
+  void _appendSuggestion(String snippet) {
+    final current = _descriptionCtrl.text.trim();
+    final updated = current.isEmpty ? snippet : '$current, $snippet';
+    final capped = updated.length > 500 ? updated.substring(0, 500) : updated;
+    _descriptionCtrl.value = TextEditingValue(
+      text: capped,
+      selection: TextSelection.collapsed(offset: capped.length),
+    );
+    widget.viewModel.setDescription(capped);
   }
 
   @override
@@ -60,11 +95,18 @@ class _ReportScreenState extends State<ReportScreen>
         final theme = Theme.of(context);
         final scheme = theme.colorScheme;
 
+        if (vm.description.isEmpty &&
+            _descriptionCtrl.text.isNotEmpty &&
+            !_descriptionFocus.hasFocus) {
+          _descriptionCtrl.clear();
+        }
+
         return SafeArea(
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 680),
               child: ListView(
+                controller: _scrollController,
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
                 children: [
                   _ReportStepGuide(vm: vm),
@@ -72,6 +114,19 @@ class _ReportScreenState extends State<ReportScreen>
                   _ViewfinderCard(vm: vm),
                   const SizedBox(height: 14),
                   _VerificationCard(vm: vm),
+                  if (vm.detection?.accepted == true &&
+                      vm.position != null &&
+                      vm.receipt == null &&
+                      !vm.capturingExtraAngle) ...[
+                    const SizedBox(height: 14),
+                    _OptionalDetailsCard(
+                      vm: vm,
+                      descriptionController: _descriptionCtrl,
+                      descriptionFocus: _descriptionFocus,
+                      onStartAngleCapture: _startAngleCapture,
+                      onTapSuggestion: _appendSuggestion,
+                    ),
+                  ],
                   if (vm.actionError != null) ...[
                     const SizedBox(height: 12),
                     FeedbackBanner(
@@ -134,6 +189,7 @@ class _ReportScreenState extends State<ReportScreen>
                     const SizedBox(height: 14),
                     _DigitalReceiptCard(
                       receipt: vm.receipt!,
+                      award: vm.lastAward,
                       onTrack: () => widget.onTrackReceipt(vm.receipt!),
                     ),
                   ],
@@ -177,7 +233,7 @@ class _ViewfinderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final photo = vm.photo;
+    final photo = vm.capturingExtraAngle ? null : vm.photo;
 
     return CameraViewfinderFrame(
       controller: vm.camera,
@@ -196,7 +252,9 @@ class _ViewfinderCard extends StatelessWidget {
           iconColor: photo == null
               ? const Color(0xFF4ADE80)
               : Colors.white,
-          label: photo == null ? 'Camera ready' : 'Photo taken',
+          label: vm.capturingExtraAngle
+              ? 'Angle: ${vm.pendingAngleLabel}'
+              : (photo == null ? 'Camera ready' : 'Photo taken'),
         ),
         _OverlayPill(
           icon: vm.modelError != null
@@ -233,7 +291,9 @@ class _ViewfinderCard extends StatelessWidget {
                       const CircularProgressIndicator(),
                       const SizedBox(height: 12),
                       Text(
-                        vm.detection == null
+                        vm.capturingExtraAngle
+                            ? 'Saving extra angle photo…'
+                            : vm.detection == null
                             ? 'Checking your road photo…'
                             : 'Finding your exact location…',
                         style: Theme.of(context).textTheme.bodyLarge
@@ -447,10 +507,12 @@ class _DigitalReceiptCard extends StatelessWidget {
   const _DigitalReceiptCard({
     required this.receipt,
     required this.onTrack,
+    this.award,
   });
 
   final ReportReceipt receipt;
   final VoidCallback onTrack;
+  final CivicScoreAward? award;
 
   Future<void> _copy(BuildContext context, String label, String value) async {
     await Clipboard.setData(ClipboardData(text: value));
@@ -492,6 +554,39 @@ class _DigitalReceiptCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
+            if (award != null) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      award!.isGuest
+                          ? Icons.info_outline_rounded
+                          : Icons.stars_rounded,
+                      color: scheme.primary,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        award!.isGuest
+                            ? 'Guest report saved. Sign in next time to collect CivicScore points.'
+                            : '+${award!.totalPoints} CivicScore earned! (Report +${award!.basePoints}, Angles +${award!.angleBonus}, Details +${award!.descriptionBonus})',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             _CopyField(
               label: 'Ticket number',
               value: receipt.reportId,
@@ -614,6 +709,27 @@ class _ActionRow extends StatelessWidget {
       );
     }
 
+    if (vm.capturingExtraAngle) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FilledButton.icon(
+            onPressed: vm.processing ? null : vm.captureExtraAnglePhoto,
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 62)),
+            icon: const Icon(Icons.add_a_photo_rounded, size: 26),
+            label: Text('Capture ${vm.pendingAngleLabel}'),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: vm.processing ? null : vm.cancelExtraAngleCapture,
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 54)),
+            icon: const Icon(Icons.arrow_back_rounded, size: 22),
+            label: const Text('Back to Report'),
+          ),
+        ],
+      );
+    }
+
     if (vm.receipt != null) {
       return SizedBox(
         width: double.infinity,
@@ -715,6 +831,238 @@ class _ReportStepGuide extends StatelessWidget {
               ),
             );
           }),
+        ),
+      ),
+    );
+  }
+}
+
+class _OptionalDetailsCard extends StatelessWidget {
+  const _OptionalDetailsCard({
+    required this.vm,
+    required this.descriptionController,
+    required this.descriptionFocus,
+    required this.onStartAngleCapture,
+    required this.onTapSuggestion,
+  });
+
+  final ReportViewModel vm;
+  final TextEditingController descriptionController;
+  final FocusNode descriptionFocus;
+  final ValueChanged<String> onStartAngleCapture;
+  final ValueChanged<String> onTapSuggestion;
+
+  static const _quickNotes = <String>[
+    'Deep hole',
+    'Filled with water',
+    'Sharp edges',
+    'Center of lane',
+    'Near crossing',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final canAddMore = vm.extraAngles.length < CivicScoreRules.maxExtraAngles;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.add_photo_alternate_outlined, color: scheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Add more angles & note (Optional)',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '+CivicScore',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Help repair crews see the pothole clearly by snapping up to 3 extra angles (+3 pts each) and adding a short note (+3 pts).',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+                height: 1.35,
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            if (vm.extraAngles.isNotEmpty) ...[
+              SizedBox(
+                height: 98,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: vm.extraAngles.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 10),
+                  itemBuilder: (context, index) {
+                    final angle = vm.extraAngles[index];
+                    return Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: Image.file(
+                            File(angle.localPath),
+                            width: 112,
+                            height: 98,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        Positioned(
+                          left: 6,
+                          bottom: 6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.72),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              angle.label,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          top: 4,
+                          right: 4,
+                          child: CircleAvatar(
+                            radius: 14,
+                            backgroundColor: Colors.black.withValues(alpha: 0.72),
+                            child: IconButton(
+                              padding: EdgeInsets.zero,
+                              iconSize: 16,
+                              tooltip: 'Remove photo',
+                              color: Colors.white,
+                              onPressed: vm.uploading
+                                  ? null
+                                  : () => vm.removeExtraAngle(index),
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+
+            if (canAddMore) ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: vm.uploading
+                        ? null
+                        : () => onStartAngleCapture('Close-up'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                    ),
+                    icon: const Icon(Icons.zoom_in_rounded, size: 20),
+                    label: const Text('Add Close-up'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: vm.uploading
+                        ? null
+                        : () => onStartAngleCapture('Side angle'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                    ),
+                    icon: const Icon(Icons.cameraswitch_outlined, size: 20),
+                    label: const Text('Add Side View'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: vm.uploading
+                        ? null
+                        : () => onStartAngleCapture('Wide street'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                    ),
+                    icon: const Icon(Icons.landscape_outlined, size: 20),
+                    label: const Text('Add Wide View'),
+                  ),
+                ],
+              ),
+            ] else
+              Text(
+                'All 3 extra angle photos attached.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+
+            const SizedBox(height: 16),
+            Text(
+              'Describe the pothole (Optional)',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: _quickNotes.map((note) {
+                return ActionChip(
+                  label: Text(note),
+                  onPressed: vm.uploading ? null : () => onTapSuggestion(note),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: descriptionController,
+              focusNode: descriptionFocus,
+              enabled: !vm.uploading,
+              maxLines: 3,
+              maxLength: 500,
+              onChanged: vm.setDescription,
+              style: const TextStyle(fontSize: 16),
+              decoration: InputDecoration(
+                hintText:
+                    'Add depth, water hazard, or landmark to help crews locate it...',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

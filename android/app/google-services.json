@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "205186113699",
+    "project_id": "civicpulse-app-261222",
+    "storage_bucket": "civicpulse-app-261222.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:205186113699:android:70b5f783e672c4f43b9f16",
+        "android_client_info": {
+          "package_name": "com.civicpulse.civicpulse_flutter"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "205186113699-t2v8b4aj94aiajc7m4igpi78c3t5890c.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.civicpulse.civicpulse_flutter",
+            "certificate_hash": "8b02670de6cd65beb9fb4e68c19c8e99c77ac731"
+          }
+        },
+        {
+          "client_id": "205186113699-hnvrj98900jcvoqgq9qsspqi50ec50ua.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBwNng7Bl0p2uidGLhSbeTOFHohyTvW5Dk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "205186113699-hnvrj98900jcvoqgq9qsspqi50ec50ua.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

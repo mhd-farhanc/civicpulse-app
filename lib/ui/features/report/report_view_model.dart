@@ -7,9 +7,11 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../data/models/citizen_profile.dart';
 import '../../../data/models/report_receipt.dart';
 import '../../../data/repositories/civicpulse_repository.dart';
 import '../../../data/services/camera_session_manager.dart';
+import '../../../data/services/civic_score_firestore_service.dart';
 import '../../../data/services/location_service.dart';
 import '../../../data/services/pothole_detector.dart';
 
@@ -27,6 +29,8 @@ class ReportViewModel extends ChangeNotifier {
     required this._repository,
     required this._cameraManager,
     PotholeDetector? detector,
+    this.civicScoreService,
+    this.sessionProvider,
     this.onReceiptCreated,
   }) : _detector = detector ?? PotholeDetector();
 
@@ -34,6 +38,8 @@ class ReportViewModel extends ChangeNotifier {
   final CameraSessionManager _cameraManager;
   final PotholeDetector _detector;
   final Uuid _uuid = const Uuid();
+  final CivicScoreFirestoreService? civicScoreService;
+  final AuthUserSession? Function()? sessionProvider;
   final void Function(ReportReceipt receipt)? onReceiptCreated;
 
   CameraController? _camera;
@@ -57,6 +63,21 @@ class ReportViewModel extends ChangeNotifier {
 
   ReportReceipt? _receipt;
   ReportReceipt? get receipt => _receipt;
+
+  final List<ExtraAnglePhoto> _extraAngles = <ExtraAnglePhoto>[];
+  List<ExtraAnglePhoto> get extraAngles => List.unmodifiable(_extraAngles);
+
+  String _description = '';
+  String get description => _description;
+
+  bool _capturingExtraAngle = false;
+  bool get capturingExtraAngle => _capturingExtraAngle;
+
+  String _pendingAngleLabel = 'Side angle';
+  String get pendingAngleLabel => _pendingAngleLabel;
+
+  CivicScoreAward? _lastAward;
+  CivicScoreAward? get lastAward => _lastAward;
 
   String? _cameraError;
   String? get cameraError => _cameraError;
@@ -98,6 +119,7 @@ class ReportViewModel extends ChangeNotifier {
       _position != null &&
       _receipt == null &&
       !_processing &&
+      !_capturingExtraAngle &&
       !_uploading;
 
   void _notify() {
@@ -187,7 +209,7 @@ class ReportViewModel extends ChangeNotifier {
       _camera = null;
       _notify();
       await _cameraManager.release(this);
-    } else if (_photo == null) {
+    } else if (_photo == null || _capturingExtraAngle) {
       await initializeCamera();
     }
   }
@@ -197,9 +219,74 @@ class ReportViewModel extends ChangeNotifier {
       _camera = null;
       _notify();
       await _cameraManager.release(this);
-    } else if (_tabActive && _photo == null) {
+    } else if (_tabActive && (_photo == null || _capturingExtraAngle)) {
       await initializeCamera();
     }
+  }
+
+  void setDescription(String value) {
+    _description = value;
+    _notify();
+  }
+
+  Future<void> startExtraAngleCapture({String label = 'Side angle'}) async {
+    if (_processing ||
+        _uploading ||
+        _receipt != null ||
+        _detection?.accepted != true ||
+        _extraAngles.length >= CivicScoreRules.maxExtraAngles) {
+      return;
+    }
+    _pendingAngleLabel = label;
+    _capturingExtraAngle = true;
+    _actionError = null;
+    _notify();
+    if (_camera == null || _camera?.value.isInitialized != true) {
+      await initializeCamera();
+    }
+  }
+
+  void cancelExtraAngleCapture() {
+    if (!_capturingExtraAngle) return;
+    _capturingExtraAngle = false;
+    _notify();
+  }
+
+  Future<void> captureExtraAnglePhoto() async {
+    if (!_capturingExtraAngle ||
+        _processing ||
+        _extraAngles.length >= CivicScoreRules.maxExtraAngles) {
+      return;
+    }
+    _processing = true;
+    _actionError = null;
+    _notify();
+    try {
+      final image = await _cameraManager.takePicture(
+        this,
+        flashMode: _flashMode,
+      );
+      _camera = _cameraManager.controllerFor(this);
+      _extraAngles.add(
+        ExtraAnglePhoto(
+          label: _pendingAngleLabel,
+          localPath: image.path,
+          capturedAtUtc: DateTime.now().toUtc(),
+        ),
+      );
+      _capturingExtraAngle = false;
+    } catch (error) {
+      _actionError = 'Could not take angle photo: $error';
+    } finally {
+      _processing = false;
+      _notify();
+    }
+  }
+
+  void removeExtraAngle(int index) {
+    if (index < 0 || index >= _extraAngles.length || _uploading) return;
+    _extraAngles.removeAt(index);
+    _notify();
   }
 
   Future<void> captureAndDetect() async {
@@ -300,6 +387,23 @@ class ReportViewModel extends ChangeNotifier {
         },
       );
       _receipt = receipt;
+      final session = sessionProvider?.call();
+      if (civicScoreService != null && session != null) {
+        try {
+          _lastAward = await civicScoreService!.recordReportEnhancementsAndScore(
+            session: session,
+            reportId: receipt.reportId,
+            latitude: receipt.latitude,
+            longitude: receipt.longitude,
+            gpsAccuracy: receipt.gpsAccuracy,
+            detectionConfidence: _detection!.confidence,
+            description: _description,
+            extraAngles: _extraAngles,
+          );
+        } catch (error) {
+          debugPrint('CivicScore sync failed cleanly: $error');
+        }
+      }
       onReceiptCreated?.call(receipt);
     } catch (error) {
       _actionError = error.toString();
@@ -318,6 +422,10 @@ class ReportViewModel extends ChangeNotifier {
     _detection = null;
     _position = null;
     _receipt = null;
+    _extraAngles.clear();
+    _description = '';
+    _capturingExtraAngle = false;
+    _lastAward = null;
     _actionError = null;
     _uploadProgress = 0;
     _notify();

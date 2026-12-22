@@ -1,9 +1,11 @@
 import 'package:civicpulse_flutter/app.dart';
 import 'package:civicpulse_flutter/data/models/app_settings.dart';
+import 'package:civicpulse_flutter/data/models/citizen_profile.dart';
 import 'package:civicpulse_flutter/data/models/citizen_report_status.dart';
 import 'package:civicpulse_flutter/data/models/worker_models.dart';
 import 'package:civicpulse_flutter/data/repositories/civicpulse_repository.dart';
 import 'package:civicpulse_flutter/data/services/civicpulse_api_client.dart';
+import 'package:civicpulse_flutter/data/services/firebase_auth_service.dart';
 import 'package:civicpulse_flutter/data/services/location_service.dart';
 import 'package:civicpulse_flutter/data/services/storage_service.dart';
 import 'package:material_ui/material_ui.dart';
@@ -37,6 +39,32 @@ class _FakeApiClient extends CivicPulseApiClient {
   Future<String?> checkAdminSession() async => null;
 }
 
+class _FakeAuthService extends FirebaseAuthService {
+  _FakeAuthService({AuthUserSession? initialSession})
+      : _currentSession = initialSession;
+
+  AuthUserSession? _currentSession;
+
+  @override
+  AuthUserSession? get currentSession => _currentSession;
+
+  @override
+  Stream<AuthUserSession?> get sessionChanges => const Stream.empty();
+
+  @override
+  Future<AuthUserSession> signInAsGuest() async {
+    const guest = AuthUserSession(
+      uid: 'guest-1',
+      isGuest: true,
+      authProvider: 'anonymous',
+      displayName: 'Guest Citizen',
+      email: '',
+    );
+    _currentSession = guest;
+    return guest;
+  }
+}
+
 void main() {
   testWidgets('CivicPulse shell renders all four roles and opens settings', (
     WidgetTester tester,
@@ -52,6 +80,7 @@ void main() {
         repository: repository,
         initialSettings: AppSettings.defaults(),
         skipHardwareInit: true,
+        skipAuthGate: true,
       ),
     );
     await tester.pumpAndSettle();
@@ -90,5 +119,41 @@ void main() {
     await tester.drag(find.byType(SingleChildScrollView).last, const Offset(0, -350));
     await tester.pumpAndSettle();
     expect(find.text('Text Size'), findsOneWidget);
+  });
+
+  testWidgets('Auth screen offers Google, Email/Password, and Guest login', (
+    WidgetTester tester,
+  ) async {
+    final repository = CivicPulseRepository(
+      apiClient: _FakeApiClient(),
+      storage: _FakeStorageService(),
+      locationService: LocationService(),
+    );
+    final authService = _FakeAuthService();
+
+    await tester.pumpWidget(
+      CivicPulseApp(
+        repository: repository,
+        initialSettings: AppSettings.defaults(),
+        authService: authService,
+        skipHardwareInit: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Continue with Google (Gmail)'), findsOneWidget);
+    expect(find.text('Sign In with Email'), findsOneWidget);
+    expect(find.text('Continue as Guest'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Continue as Guest'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Continue as Guest'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1. Photo'), findsOneWidget);
+    expect(find.text('Guest'), findsOneWidget);
   });
 }

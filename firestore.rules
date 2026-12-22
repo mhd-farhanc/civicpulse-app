@@ -1,0 +1,240 @@
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: users
+// Document ID: {userId} (must match authenticated non-anonymous request.auth.uid)
+// Fields:
+//   - uid: string (required, immutable, must equal {userId})
+//   - displayName: string (required, <= 100 chars)
+//   - email: string (required, <= 254 chars)
+//   - authProvider: string (required, immutable, enum: ['google', 'password'])
+//   - civicScore: int (required, >= 0; create <= 25; update monotonic +0..25)
+//   - reportsCount: int (required, >= 0; create <= 1; update monotonic +0..1)
+//   - extraAnglesCount: int (required, >= 0; create <= 3; update monotonic +0..3)
+//   - descriptionsCount: int (required, >= 0; create <= 1; update monotonic +0..1)
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//
+// Collection: citizen_reports
+// Document ID: {reportId} (must match document field reportId)
+// Fields:
+//   - reportId: string (required, immutable, must equal {reportId})
+//   - userId: string (required, immutable, must equal request.auth.uid)
+//   - isGuest: bool (required, immutable, true iff anonymous sign-in provider)
+//   - authorName: string (required, <= 100 chars)
+//   - latitude: number (required, immutable, -90..90)
+//   - longitude: number (required, immutable, -180..180)
+//   - gpsAccuracy: number (required, immutable, 0..10000)
+//   - detectionConfidence: number (required, immutable, 0.7..1.0)
+//   - description: string (required, <= 500 chars)
+//   - anglePhotos: list (required, size <= 3)
+//   - pointsAwarded: int (required, 0..25, must be 0 if isGuest, monotonic on update)
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//
+// ===============================================================
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated user (including anonymous)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user signed in via the anonymous provider
+    function isAnonymousUser() {
+      return isAuthenticated() &&
+        'firebase' in request.auth.token &&
+        'sign_in_provider' in request.auth.token.firebase &&
+        request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
+    // Check if the authenticated user signed in with a non-anonymous provider
+    function isNonAnonymousUser() {
+      return isAuthenticated() &&
+        'firebase' in request.auth.token &&
+        'sign_in_provider' in request.auth.token.firebase &&
+        request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    // Check if user owns the resource (for user-owned documents)
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if user is an authenticated non-anonymous owner of {userId}
+    function isNonAnonymousOwner(userId) {
+      return isNonAnonymousUser() && isOwner(userId);
+    }
+
+    // Verify UID hasn't been tampered with on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure uid field is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data, userId) {
+      let allowedFields = [
+        'uid',
+        'displayName',
+        'email',
+        'authProvider',
+        'civicScore',
+        'reportsCount',
+        'extraAnglesCount',
+        'descriptionsCount',
+        'createdAt',
+        'updatedAt'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(allowedFields) &&
+        data.uid is string && data.uid == userId &&
+        data.displayName is string && data.displayName.size() <= 100 &&
+        data.email is string && data.email.size() <= 254 &&
+        data.authProvider is string && data.authProvider in ['google', 'password'] &&
+        data.civicScore is int && data.civicScore >= 0 &&
+        data.reportsCount is int && data.reportsCount >= 0 &&
+        data.extraAnglesCount is int && data.extraAnglesCount >= 0 &&
+        data.descriptionsCount is int && data.descriptionsCount >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserCreate(data) {
+      return uidUnchanged() &&
+        data.civicScore <= 25 &&
+        data.reportsCount <= 1 &&
+        data.extraAnglesCount <= 3 &&
+        data.descriptionsCount <= 1;
+    }
+
+    function isValidUserUpdate(newData, oldData) {
+      return uidNotModified() &&
+        areImmutableFieldsUnchanged(['uid', 'createdAt', 'authProvider']) &&
+        newData.civicScore >= oldData.civicScore &&
+        newData.civicScore <= oldData.civicScore + 25 &&
+        newData.reportsCount >= oldData.reportsCount &&
+        newData.reportsCount <= oldData.reportsCount + 1 &&
+        newData.extraAnglesCount >= oldData.extraAnglesCount &&
+        newData.extraAnglesCount <= oldData.extraAnglesCount + 3 &&
+        newData.descriptionsCount >= oldData.descriptionsCount &&
+        newData.descriptionsCount <= oldData.descriptionsCount + 1;
+    }
+
+    function isValidCitizenReport(data, docReportId) {
+      let allowedFields = [
+        'reportId',
+        'userId',
+        'isGuest',
+        'authorName',
+        'latitude',
+        'longitude',
+        'gpsAccuracy',
+        'detectionConfidence',
+        'description',
+        'anglePhotos',
+        'pointsAwarded',
+        'createdAt',
+        'updatedAt'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(allowedFields) &&
+        data.reportId is string && data.reportId == docReportId &&
+        data.userId is string && data.userId == request.auth.uid &&
+        data.isGuest is bool && data.isGuest == isAnonymousUser() &&
+        data.authorName is string && data.authorName.size() <= 100 &&
+        data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+        data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+        data.gpsAccuracy is number && data.gpsAccuracy >= 0 && data.gpsAccuracy <= 10000 &&
+        data.detectionConfidence is number && data.detectionConfidence >= 0.7 && data.detectionConfidence <= 1.0 &&
+        data.description is string && data.description.size() <= 500 &&
+        data.anglePhotos is list && data.anglePhotos.size() <= 3 &&
+        data.pointsAwarded is int && data.pointsAwarded >= 0 && data.pointsAwarded <= 25 &&
+        (!data.isGuest || data.pointsAwarded == 0) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCitizenReportUpdate(newData, oldData) {
+      return areImmutableFieldsUnchanged([
+        'reportId',
+        'userId',
+        'isGuest',
+        'latitude',
+        'longitude',
+        'gpsAccuracy',
+        'detectionConfidence',
+        'createdAt'
+      ]) &&
+      newData.pointsAwarded >= oldData.pointsAwarded;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Private citizen profiles (PII protected: owner-only, non-anonymous)
+    match /users/{userId} {
+      allow read: if isNonAnonymousOwner(userId);
+      allow create: if isNonAnonymousOwner(userId) &&
+        isValidUser(request.resource.data, userId) &&
+        isValidUserCreate(request.resource.data);
+      allow update: if isNonAnonymousOwner(userId) &&
+        isValidUser(request.resource.data, userId) &&
+        isValidUserUpdate(request.resource.data, resource.data);
+      allow delete: if false;
+    }
+
+    // Citizen pothole reports (owner-only across anonymous and signed-in users)
+    match /citizen_reports/{reportId} {
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow create: if isAuthenticated() &&
+        isValidCitizenReport(request.resource.data, reportId);
+      allow update: if isAuthenticated() &&
+        resource.data.userId == request.auth.uid &&
+        isValidCitizenReport(request.resource.data, reportId) &&
+        isValidCitizenReportUpdate(request.resource.data, resource.data);
+      allow delete: if false;
+    }
+
+    // Explicit default deny-all fallback for any other path or subcollection
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

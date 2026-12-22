@@ -4,6 +4,9 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   dynamic_color
+  firebase_core
+  cloud_firestore
+  firebase_auth
   geolocator_windows
 )
 

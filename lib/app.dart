@@ -4,14 +4,20 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'data/models/app_settings.dart';
+import 'data/models/citizen_profile.dart';
 import 'data/models/report_receipt.dart';
 import 'data/repositories/civicpulse_repository.dart';
 import 'data/services/camera_session_manager.dart';
+import 'data/services/civic_score_firestore_service.dart';
+import 'data/services/firebase_auth_service.dart';
 import 'ui/core/theme.dart';
+import 'ui/core/widgets/civic_background.dart';
 import 'ui/core/widgets/civic_pulse_logo.dart';
+import 'ui/core/widgets/civic_score_sheet.dart';
 import 'ui/core/widgets/settings_sheet.dart';
 import 'ui/features/admin/admin_screen.dart';
 import 'ui/features/admin/admin_view_model.dart';
+import 'ui/features/auth/auth_screen.dart';
 import 'ui/features/report/report_screen.dart';
 import 'ui/features/report/report_view_model.dart';
 import 'ui/features/track/track_screen.dart';
@@ -25,12 +31,18 @@ class CivicPulseApp extends StatefulWidget {
     super.key,
     required this.repository,
     this.initialSettings,
+    this.authService,
+    this.civicScoreService,
     this.skipHardwareInit = false,
+    this.skipAuthGate = false,
   });
 
   final CivicPulseRepository repository;
   final AppSettings? initialSettings;
+  final FirebaseAuthService? authService;
+  final CivicScoreFirestoreService? civicScoreService;
   final bool skipHardwareInit;
+  final bool skipAuthGate;
 
   @override
   State<CivicPulseApp> createState() => _CivicPulseAppState();
@@ -45,15 +57,20 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
   late final AdminViewModel _adminViewModel;
 
   int _tabIndex = 0;
+  AuthUserSession? _session;
+  StreamSubscription<AuthUserSession?>? _authSub;
 
   @override
   void initState() {
     super.initState();
     _settings = widget.initialSettings ?? widget.repository.settings;
+    _session = widget.authService?.currentSession;
     _trackViewModel = TrackViewModel(repository: widget.repository);
     _reportViewModel = ReportViewModel(
       repository: widget.repository,
       cameraManager: _cameraManager,
+      civicScoreService: widget.civicScoreService,
+      sessionProvider: () => _session,
       onReceiptCreated: (_) => unawaited(_trackViewModel.refreshSavedReceipts()),
     );
     _workerViewModel = WorkerViewModel(
@@ -62,7 +79,29 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
     );
     _adminViewModel = AdminViewModel(repository: widget.repository);
 
+    if (widget.authService != null && !widget.skipAuthGate) {
+      _authSub = widget.authService!.sessionChanges.listen(_onSessionChanged);
+    }
+
     unawaited(_bootstrap());
+  }
+
+  void _onSessionChanged(AuthUserSession? next) {
+    final wasSignedIn = _session != null;
+    final nowSignedIn = next != null;
+    if (mounted) {
+      setState(() => _session = next);
+    }
+    if (next != null && !next.isGuest && widget.civicScoreService != null) {
+      unawaited(widget.civicScoreService!.ensureUserProfile(next));
+    }
+    if (!widget.skipHardwareInit && !wasSignedIn && nowSignedIn) {
+      unawaited(_reportViewModel.initialize());
+      unawaited(_syncCameraTab(_tabIndex));
+    } else if (wasSignedIn && !nowSignedIn) {
+      unawaited(_reportViewModel.setTabActive(false));
+      unawaited(_workerViewModel.setTabActive(false));
+    }
   }
 
   Future<void> _bootstrap() async {
@@ -70,8 +109,14 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
     if (mounted) {
       setState(() => _settings = loaded);
     }
-    if (!widget.skipHardwareInit) {
+    final canRunCamera = widget.skipAuthGate || _session != null;
+    if (!widget.skipHardwareInit && canRunCamera) {
       unawaited(_reportViewModel.initialize());
+    }
+    if (_session != null &&
+        !_session!.isGuest &&
+        widget.civicScoreService != null) {
+      unawaited(widget.civicScoreService!.ensureUserProfile(_session!));
     }
     unawaited(_workerViewModel.initialize());
     unawaited(_adminViewModel.initialize());
@@ -79,6 +124,7 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
 
   @override
   void dispose() {
+    unawaited(_authSub?.cancel());
     _reportViewModel.dispose();
     _trackViewModel.dispose();
     _workerViewModel.dispose();
@@ -138,18 +184,29 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
               child: child ?? const SizedBox.shrink(),
             );
           },
-          home: _MainShell(
-            tabIndex: _tabIndex,
-            onTabSelected: _selectTab,
-            settings: _settings,
-            repository: widget.repository,
-            onSettingsChanged: (next) => setState(() => _settings = next),
-            reportViewModel: _reportViewModel,
-            trackViewModel: _trackViewModel,
-            workerViewModel: _workerViewModel,
-            adminViewModel: _adminViewModel,
-            onTrackReceipt: _handleTrackReceipt,
-          ),
+          home: (!widget.skipAuthGate &&
+                  widget.authService != null &&
+                  _session == null)
+              ? AuthScreen(
+                  authService: widget.authService!,
+                  onSignedIn: _onSessionChanged,
+                )
+              : _MainShell(
+                  tabIndex: _tabIndex,
+                  onTabSelected: _selectTab,
+                  settings: _settings,
+                  repository: widget.repository,
+                  onSettingsChanged: (next) =>
+                      setState(() => _settings = next),
+                  reportViewModel: _reportViewModel,
+                  trackViewModel: _trackViewModel,
+                  workerViewModel: _workerViewModel,
+                  adminViewModel: _adminViewModel,
+                  onTrackReceipt: _handleTrackReceipt,
+                  session: _session,
+                  authService: widget.authService,
+                  civicScoreService: widget.civicScoreService,
+                ),
         );
       },
     );
@@ -168,6 +225,9 @@ class _MainShell extends StatelessWidget {
     required this.workerViewModel,
     required this.adminViewModel,
     required this.onTrackReceipt,
+    this.session,
+    this.authService,
+    this.civicScoreService,
   });
 
   final int tabIndex;
@@ -180,6 +240,30 @@ class _MainShell extends StatelessWidget {
   final WorkerViewModel workerViewModel;
   final AdminViewModel adminViewModel;
   final void Function(ReportReceipt receipt) onTrackReceipt;
+  final AuthUserSession? session;
+  final FirebaseAuthService? authService;
+  final CivicScoreFirestoreService? civicScoreService;
+
+  void _openCivicScoreSheet(
+    BuildContext context,
+    AuthUserSession activeSession,
+    CitizenUserProfile? profile,
+  ) {
+    final auth = authService;
+    if (auth == null) return;
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => CivicScoreSheet(
+          session: activeSession,
+          profile: profile,
+          authService: auth,
+        ),
+      ),
+    );
+  }
 
   void _openSettings(BuildContext context) {
     unawaited(
@@ -195,49 +279,76 @@ class _MainShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    final wallpaperAsset = isDark
-        ? 'assets/images/bg_dark.jpg'
-        : 'assets/images/bg_light.jpg';
-    final baseColor = isDark
-        ? CivicPulseTheme.darkWallpaperBase
-        : CivicPulseTheme.lightWallpaperBase;
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        ColoredBox(color: baseColor),
-        Opacity(
-          opacity: isDark ? 0.92 : 0.9,
-          child: Image.asset(
-            wallpaperAsset,
-            fit: BoxFit.cover,
-            alignment: Alignment.center,
-          ),
-        ),
-        Scaffold(
+    return CivicWallpaperBackground(
+      child: Scaffold(
           backgroundColor: Colors.transparent,
           appBar: AppBar(
-            titleSpacing: 16,
+            titleSpacing: 14,
             title: const Row(
               children: [
-                CivicPulseLogo(size: 40),
-                SizedBox(width: 10),
-                Text('CivicPulse'),
+                CivicPulseLogo(size: 38),
+                SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'CivicPulse',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             ),
             actions: [
-              Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: FilledButton.tonalIcon(
-                  onPressed: () => _openSettings(context),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                  ),
-                  icon: const Icon(Icons.settings_outlined, size: 20),
-                  label: const Text('Settings'),
+              if (session != null && authService != null)
+                StreamBuilder<CitizenUserProfile?>(
+                  stream: civicScoreService?.watchUserProfile(session),
+                  builder: (context, snapshot) {
+                    final profile = snapshot.data;
+                    final label = session!.isGuest
+                        ? 'Guest'
+                        : '${profile?.civicScore ?? 0} pts';
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: FilledButton.tonalIcon(
+                        onPressed: () => _openCivicScoreSheet(
+                          context,
+                          session!,
+                          profile,
+                        ),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 42),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        icon: Icon(
+                          session!.isGuest
+                              ? Icons.person_outline_rounded
+                              : Icons.stars_rounded,
+                          size: 18,
+                        ),
+                        label: Text(label),
+                      ),
+                    );
+                  },
                 ),
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: session != null
+                    ? IconButton.filledTonal(
+                        tooltip: 'Settings',
+                        onPressed: () => _openSettings(context),
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                        ),
+                        icon: const Icon(Icons.settings_outlined, size: 22),
+                      )
+                    : FilledButton.tonalIcon(
+                        onPressed: () => _openSettings(context),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                        ),
+                        icon: const Icon(Icons.settings_outlined, size: 20),
+                        label: const Text('Settings'),
+                      ),
               ),
             ],
           ),
@@ -291,7 +402,6 @@ class _MainShell extends StatelessWidget {
             ),
           ),
         ),
-      ],
     );
   }
 }
