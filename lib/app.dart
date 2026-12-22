@@ -58,13 +58,26 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
 
   int _tabIndex = 0;
   AuthUserSession? _session;
+  Stream<CitizenUserProfile?>? _profileStream;
+  String? _profileStreamUid;
   StreamSubscription<AuthUserSession?>? _authSub;
+
+  void _syncProfileStream(AuthUserSession? next) {
+    final nextUid =
+        (next == null || next.isGuest || next.isAuthorityAdmin) ? null : next.uid;
+    if (nextUid == _profileStreamUid) return;
+    _profileStreamUid = nextUid;
+    _profileStream = nextUid == null
+        ? null
+        : widget.civicScoreService?.watchUserProfile(next);
+  }
 
   @override
   void initState() {
     super.initState();
     _settings = widget.initialSettings ?? widget.repository.settings;
     _session = widget.authService?.currentSession;
+    _syncProfileStream(_session);
     _trackViewModel = TrackViewModel(repository: widget.repository);
     _reportViewModel = ReportViewModel(
       repository: widget.repository,
@@ -92,6 +105,7 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
     if (mounted) {
       setState(() {
         _session = next;
+        _syncProfileStream(next);
         if (next != null && !next.isAuthorityAdmin && _tabIndex > 1) {
           _tabIndex = 0;
         }
@@ -265,6 +279,7 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
                   adminViewModel: _adminViewModel,
                   onTrackReceipt: _handleTrackReceipt,
                   session: _session,
+                  profileStream: _profileStream,
                   authService: widget.authService,
                   civicScoreService: widget.civicScoreService,
                   showAllRoleTabs:
@@ -290,6 +305,7 @@ class _MainShell extends StatelessWidget {
     required this.adminViewModel,
     required this.onTrackReceipt,
     this.session,
+    this.profileStream,
     this.authService,
     this.civicScoreService,
     this.showAllRoleTabs = false,
@@ -307,6 +323,7 @@ class _MainShell extends StatelessWidget {
   final AdminViewModel adminViewModel;
   final void Function(ReportReceipt receipt) onTrackReceipt;
   final AuthUserSession? session;
+  final Stream<CitizenUserProfile?>? profileStream;
   final FirebaseAuthService? authService;
   final CivicScoreFirestoreService? civicScoreService;
   final bool showAllRoleTabs;
@@ -369,7 +386,7 @@ class _MainShell extends StatelessWidget {
             actions: [
               if (session != null && authService != null)
                 StreamBuilder<CitizenUserProfile?>(
-                  stream: civicScoreService?.watchUserProfile(session),
+                  stream: profileStream,
                   builder: (context, snapshot) {
                     final profile = snapshot.data;
                     final label = session!.isAuthorityAdmin

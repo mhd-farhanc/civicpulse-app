@@ -79,6 +79,9 @@ class ReportViewModel extends ChangeNotifier {
   CivicScoreAward? _lastAward;
   CivicScoreAward? get lastAward => _lastAward;
 
+  String? _scoreSyncWarning;
+  String? get scoreSyncWarning => _scoreSyncWarning;
+
   String? _cameraError;
   String? get cameraError => _cameraError;
 
@@ -369,6 +372,7 @@ class ReportViewModel extends ChangeNotifier {
     _uploading = true;
     _uploadProgress = 0;
     _actionError = null;
+    _scoreSyncWarning = null;
     _notify();
 
     try {
@@ -416,6 +420,7 @@ class ReportViewModel extends ChangeNotifier {
           );
         } catch (error) {
           debugPrint('CivicScore sync failed cleanly: $error');
+          _scoreSyncWarning = 'CivicScore sync unavailable: $error';
         }
       }
       onReceiptCreated?.call(receipt);
@@ -440,6 +445,7 @@ class ReportViewModel extends ChangeNotifier {
     _description = '';
     _capturingExtraAngle = false;
     _lastAward = null;
+    _scoreSyncWarning = null;
     _actionError = null;
     _uploadProgress = 0;
     _notify();

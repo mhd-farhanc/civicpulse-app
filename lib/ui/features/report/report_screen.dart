@@ -190,6 +190,7 @@ class _ReportScreenState extends State<ReportScreen>
                     _DigitalReceiptCard(
                       receipt: vm.receipt!,
                       award: vm.lastAward,
+                      scoreSyncWarning: vm.scoreSyncWarning,
                       onTrack: () => widget.onTrackReceipt(vm.receipt!),
                     ),
                   ],
@@ -508,11 +509,13 @@ class _DigitalReceiptCard extends StatelessWidget {
     required this.receipt,
     required this.onTrack,
     this.award,
+    this.scoreSyncWarning,
   });
 
   final ReportReceipt receipt;
   final VoidCallback onTrack;
   final CivicScoreAward? award;
+  final String? scoreSyncWarning;
 
   Future<void> _copy(BuildContext context, String label, String value) async {
     await Clipboard.setData(ClipboardData(text: value));
@@ -584,6 +587,12 @@ class _DigitalReceiptCard extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+              const SizedBox(height: 12),
+            ] else if (scoreSyncWarning != null) ...[
+              FeedbackBanner(
+                message: scoreSyncWarning!,
+                tone: FeedbackTone.warning,
               ),
               const SizedBox(height: 12),
             ],

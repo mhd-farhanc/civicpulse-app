@@ -222,7 +222,8 @@ service cloud.firestore {
 
     // Citizen pothole reports (owner-only across anonymous and signed-in users)
     match /citizen_reports/{reportId} {
-      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow get: if isAuthenticated() && (resource == null || resource.data.userId == request.auth.uid);
+      allow list: if isAuthenticated() && resource.data.userId == request.auth.uid;
       allow create: if isAuthenticated() &&
         isValidCitizenReport(request.resource.data, reportId);
       allow update: if isAuthenticated() &&
