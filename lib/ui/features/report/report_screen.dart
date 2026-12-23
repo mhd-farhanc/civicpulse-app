@@ -112,6 +112,10 @@ class _ReportScreenState extends State<ReportScreen>
                   _ReportStepGuide(vm: vm),
                   const SizedBox(height: 12),
                   _ViewfinderCard(vm: vm),
+                  if (vm.photo == null || vm.capturingExtraAngle) ...[
+                    const SizedBox(height: 14),
+                    _ActionRow(vm: vm),
+                  ],
                   const SizedBox(height: 14),
                   _VerificationCard(vm: vm),
                   if (vm.detection?.accepted == true &&
@@ -194,8 +198,10 @@ class _ReportScreenState extends State<ReportScreen>
                       onTrack: () => widget.onTrackReceipt(vm.receipt!),
                     ),
                   ],
-                  const SizedBox(height: 16),
-                  _ActionRow(vm: vm),
+                  if (vm.photo != null && !vm.capturingExtraAngle) ...[
+                    const SizedBox(height: 16),
+                    _ActionRow(vm: vm),
+                  ],
                   const SizedBox(height: 14),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
