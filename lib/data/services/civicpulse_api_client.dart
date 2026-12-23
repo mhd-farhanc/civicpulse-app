@@ -62,6 +62,13 @@ class CivicPulseApiClient {
   final Dio _dio;
   CookieJar _cookieJar;
   bool _cookieJarInitialized = false;
+  Future<String?> Function({bool forceRefresh})? _idTokenProvider;
+
+  void setIdTokenProvider(
+    Future<String?> Function({bool forceRefresh})? provider,
+  ) {
+    _idTokenProvider = provider;
+  }
 
   static String _normalizeBaseUrl(String raw) {
     final trimmed = raw.trim();
@@ -150,36 +157,38 @@ class CivicPulseApiClient {
   // Health & Diagnostics
   // ---------------------------------------------------------------------------
 
-  Future<ConnectionDiagnostics> testConnection({String? mobileToken}) async {
+  Future<ConnectionDiagnostics> testConnection() async {
     _validateConfiguredUrl();
     final stopwatch = Stopwatch()..start();
     try {
       await _dio.get<Map<String, dynamic>>('/api/health');
       stopwatch.stop();
-      bool? tokenValid;
+      bool? sessionValid;
       var note = 'Server is reachable (${stopwatch.elapsedMilliseconds} ms).';
-      if (mobileToken != null && mobileToken.trim().isNotEmpty) {
-        try {
-          await _dio.post<Map<String, dynamic>>(
-            '/api/mobile/auth/check',
-            options: Options(
-              headers: {'Authorization': 'Bearer ${mobileToken.trim()}'},
-            ),
-          );
-          tokenValid = true;
-          note = 'Server healthy & mobile upload credential verified.';
-        } on DioException catch (err) {
-          tokenValid = false;
-          final code = err.response?.statusCode;
-          note = code == 401
-              ? 'Server reachable, but mobile upload token was rejected (401).'
-              : 'Server reachable, mobile token check failed.';
-        }
+      final idToken = await _idTokenProvider?.call();
+      await ensurePersistentCookies();
+      try {
+        await _dio.post<Map<String, dynamic>>(
+          '/api/mobile/auth/check',
+          options: idToken != null && idToken.trim().isNotEmpty
+              ? Options(
+                  headers: {'Authorization': 'Bearer ${idToken.trim()}'},
+                )
+              : null,
+        );
+        sessionValid = true;
+        note = 'Server healthy & active sign-in session verified.';
+      } on DioException catch (err) {
+        sessionValid = false;
+        final code = err.response?.statusCode;
+        note = code == 401
+            ? 'Server reachable. Sign in to enable report uploads.'
+            : 'Server reachable, session check failed.';
       }
       return ConnectionDiagnostics(
         serverHealthy: true,
         latencyMs: stopwatch.elapsedMilliseconds,
-        mobileTokenValid: tokenValid,
+        mobileTokenValid: sessionValid,
         message: note,
       );
     } on DioException catch (error) {
@@ -201,22 +210,16 @@ class CivicPulseApiClient {
     required double detectionConfidence,
     required String deviceReportId,
     required String receiptToken,
-    required String mobileApiToken,
     required void Function(double progress) onProgress,
     String description = '',
     List<ExtraAnglePhoto> extraAngles = const [],
     AuthUserSession? session,
     int civicScoreAwarded = 0,
   }) async {
-    if (mobileApiToken.trim().isEmpty) {
-      throw const CivicPulseApiException(
-        'Mobile API credential is not configured. Open Server Settings to enter your MOBILE_API_TOKEN.',
-      );
-    }
     _validateConfiguredUrl();
+    await ensurePersistentCookies();
 
-    try {
-      final uploadBytes = await _prepareJpegBytes(photo);
+    Future<FormData> buildFormData(Uint8List uploadBytes) async {
       final isGuest = session?.isGuest ?? true;
       final formData = FormData.fromMap({
         'image': MultipartFile.fromBytes(
@@ -261,17 +264,47 @@ class CivicPulseApiClient {
         formData.fields.add(MapEntry('extra_image_labels', angle.label));
         extraIndex++;
       }
+      return formData;
+    }
 
-      final response = await _dio.post<Map<String, dynamic>>(
-        '/api/mobile/reports',
-        data: formData,
-        options: Options(
-          headers: {'Authorization': 'Bearer ${mobileApiToken.trim()}'},
-        ),
-        onSendProgress: (sent, total) {
-          if (total > 0) onProgress(sent / total);
-        },
-      );
+    try {
+      final uploadBytes = await _prepareJpegBytes(photo);
+      var idToken = await _idTokenProvider?.call();
+      Response<Map<String, dynamic>> response;
+      try {
+        response = await _dio.post<Map<String, dynamic>>(
+          '/api/mobile/reports',
+          data: await buildFormData(uploadBytes),
+          options: idToken != null && idToken.trim().isNotEmpty
+              ? Options(
+                  headers: {'Authorization': 'Bearer ${idToken.trim()}'},
+                )
+              : null,
+          onSendProgress: (sent, total) {
+            if (total > 0) onProgress(sent / total);
+          },
+        );
+      } on DioException catch (error) {
+        if (error.response?.statusCode == 401 && _idTokenProvider != null) {
+          idToken = await _idTokenProvider!.call(forceRefresh: true);
+          if (idToken != null && idToken.trim().isNotEmpty) {
+            response = await _dio.post<Map<String, dynamic>>(
+              '/api/mobile/reports',
+              data: await buildFormData(uploadBytes),
+              options: Options(
+                headers: {'Authorization': 'Bearer ${idToken.trim()}'},
+              ),
+              onSendProgress: (sent, total) {
+                if (total > 0) onProgress(sent / total);
+              },
+            );
+          } else {
+            rethrow;
+          }
+        } else {
+          rethrow;
+        }
+      }
       final data = response.data;
       if (data == null) {
         throw const CivicPulseApiException(

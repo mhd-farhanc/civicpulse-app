@@ -75,8 +75,10 @@ void main() {
   });
 
   group('Settings persistence', () {
-    test('persists API URL and device token across app restarts', () async {
-      SharedPreferences.setMockInitialValues({});
+    test('persists API URL and display settings across app restarts', () async {
+      SharedPreferences.setMockInitialValues({
+        'settings_mobile_api_token': 'old-static-token-should-be-scrubbed',
+      });
       final storageA = StorageService();
       final repoA = CivicPulseRepository(
         apiClient: CivicPulseApiClient(baseUrl: defaultApiBaseUrl),
@@ -87,7 +89,6 @@ void main() {
       await repoA.updateSettings(
         const AppSettings(
           apiBaseUrl: 'https://civicpulse-website.onrender.com',
-          mobileApiToken: 'sample-device-secret-value',
           themeMode: ThemeMode.dark,
           useDynamicColor: false,
           textScale: 1.3,
@@ -104,15 +105,13 @@ void main() {
       final restored = await repoB.initialize();
 
       expect(restored.apiBaseUrl, 'https://civicpulse-website.onrender.com');
-      expect(restored.mobileApiToken, 'sample-device-secret-value');
       expect(restored.themeMode, ThemeMode.dark);
       expect(restored.textScale, 1.3);
     });
 
-    test('includes built-in default mobile token and Render URL', () {
+    test('includes built-in Render API URL default', () {
       final defaults = AppSettings.defaults();
       expect(defaults.apiBaseUrl, 'https://civicpulse-website.onrender.com');
-      expect(defaults.hasMobileToken, isTrue);
     });
   });
 }

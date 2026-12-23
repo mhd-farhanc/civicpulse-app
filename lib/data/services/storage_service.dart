@@ -10,7 +10,7 @@ import '../models/worker_models.dart';
 /// Persists settings, worker credentials, and recent citizen receipts locally.
 class StorageService {
   static const String _keyApiUrl = 'settings_api_base_url';
-  static const String _keyMobileToken = 'settings_mobile_api_token';
+  static const String _keyLegacyMobileToken = 'settings_mobile_api_token';
   static const String _keyThemeMode = 'settings_theme_mode';
   static const String _keyDynamicColor = 'settings_dynamic_color';
   static const String _keyTextScale = 'settings_text_scale';
@@ -24,9 +24,11 @@ class StorageService {
 
   Future<AppSettings> loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
+    if (prefs.containsKey(_keyLegacyMobileToken)) {
+      await prefs.remove(_keyLegacyMobileToken);
+    }
     final defaults = AppSettings.defaults();
     final savedUrl = prefs.getString(_keyApiUrl);
-    final savedToken = prefs.getString(_keyMobileToken);
     final themeIndex = prefs.getInt(_keyThemeMode);
     final dynamicColor = prefs.getBool(_keyDynamicColor);
     final savedTextScale = prefs.getDouble(_keyTextScale);
@@ -41,9 +43,6 @@ class StorageService {
       apiBaseUrl: (savedUrl != null && savedUrl.trim().isNotEmpty)
           ? savedUrl.trim()
           : defaults.apiBaseUrl,
-      mobileApiToken: (savedToken != null && savedToken.trim().isNotEmpty)
-          ? savedToken.trim()
-          : defaults.mobileApiToken,
       themeMode: themeMode,
       useDynamicColor: dynamicColor ?? defaults.useDynamicColor,
       textScale: savedTextScale ?? defaults.textScale,
@@ -53,7 +52,7 @@ class StorageService {
   Future<void> saveSettings(AppSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyApiUrl, settings.apiBaseUrl.trim());
-    await prefs.setString(_keyMobileToken, settings.mobileApiToken.trim());
+    await prefs.remove(_keyLegacyMobileToken);
     await prefs.setInt(_keyThemeMode, settings.themeMode.index);
     await prefs.setBool(_keyDynamicColor, settings.useDynamicColor);
     await prefs.setDouble(_keyTextScale, settings.textScale);

@@ -86,7 +86,7 @@ lib/
 | Role | Method | Endpoint | Purpose |
 |---|---|---|---|
 | System | `GET` | `/api/health` | Backend health check |
-| Mobile | `POST` | `/api/mobile/auth/check` | Validate `MOBILE_API_TOKEN` |
+| Mobile | `POST` | `/api/mobile/auth/check` | Validate active Firebase ID token or Authority Admin session |
 | Mobile | `POST` | `/api/mobile/reports` | Upload verified pothole photo (`image`, `latitude`, `longitude`, `gps_accuracy`, `captured_at`, `detection_confidence`, `detection_model`, `device_report_id`, `receipt_token`) |
 | Citizen | `GET` | `/api/citizen/reports/{report_id}` | Check report status using bearer `receipt_token` |
 | Citizen | `GET` | `/api/citizen/reports/{report_id}/resolution-image` | Stream worker proof photo |
@@ -117,17 +117,13 @@ Release builds enforce `https://` URLs and reject `localhost`, `10.0.2.2`, and p
 
 ```powershell
 flutter build apk --release `
-  --dart-define=CIVICPULSE_API_BASE_URL=https://civicpulse-website.onrender.com `
-  --dart-define=CIVICPULSE_MOBILE_TOKEN=<YOUR_MOBILE_API_TOKEN>
+  --dart-define=CIVICPULSE_API_BASE_URL=https://civicpulse-website.onrender.com
 ```
 
-> **Note:** For local testing, both the API Base URL and Mobile API Token can also be updated and tested directly on-device via the **Settings** sheet in the app bar, and are persisted automatically across app restarts.
+> **Note:** Uploads are authenticated automatically via per-user short-lived Firebase ID tokens (or Authority Admin sessions). No static mobile token is embedded in the APK. The API Base URL can also be changed and tested on-device via the **Settings** sheet in the app bar.
 
 ---
 
 ## Prebuilt Releases
 
 - [`releases/CivicPulse-v1.0.0.apk`](./releases/CivicPulse-v1.0.0.apk) — Release APK built from `1.0.0+1` targeting `https://civicpulse-website.onrender.com`.
-
-> [!IMPORTANT]
-> Before public distribution, rotate your production `MOBILE_API_TOKEN` on the backend and supply the production token at build time via `--dart-define=CIVICPULSE_MOBILE_TOKEN=...` instead of relying on a development fallback.

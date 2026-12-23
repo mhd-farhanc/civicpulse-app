@@ -34,6 +34,13 @@ class FirebaseAuthService {
   Stream<AuthUserSession?> get sessionChanges =>
       _firebaseAuth.userChanges().map(_mapUser);
 
+  /// Returns a fresh short-lived Firebase ID token JWT for authenticated backend calls.
+  Future<String?> getIdToken({bool forceRefresh = false}) async {
+    final user = _firebaseAuth.currentUser;
+    if (user == null) return null;
+    return user.getIdToken(forceRefresh);
+  }
+
   Future<void> _ensureGoogleInitialized() async {
     if (_googleInitialized) return;
     await GoogleSignIn.instance.initialize(

@@ -44,16 +44,17 @@ class CivicPulseRepository {
     return _settings;
   }
 
-  Future<ConnectionDiagnostics> testConnection({
-    String? overrideUrl,
-    String? overrideToken,
-  }) {
+  Future<void> setIdTokenProvider(
+    Future<String?> Function({bool forceRefresh})? provider,
+  ) async {
+    _api.setIdTokenProvider(provider);
+  }
+
+  Future<ConnectionDiagnostics> testConnection({String? overrideUrl}) {
     if (overrideUrl != null && overrideUrl.trim().isNotEmpty) {
       _api.updateBaseUrl(overrideUrl);
     }
-    return _api.testConnection(
-      mobileToken: overrideToken ?? _settings.mobileApiToken,
-    );
+    return _api.testConnection();
   }
 
   Future<Position> acquireVerifiedPosition({String? deniedReason}) {
@@ -88,7 +89,6 @@ class CivicPulseRepository {
       detectionConfidence: detectionConfidence,
       deviceReportId: deviceReportId,
       receiptToken: receiptToken,
-      mobileApiToken: _settings.mobileApiToken,
       onProgress: onProgress,
       description: description,
       extraAngles: extraAngles,

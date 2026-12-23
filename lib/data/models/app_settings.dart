@@ -6,12 +6,6 @@ const String defaultApiBaseUrl = String.fromEnvironment(
   defaultValue: 'https://civicpulse-website.onrender.com',
 );
 
-/// Compile-time mobile bearer token passed via `--dart-define=CIVICPULSE_MOBILE_TOKEN=...`.
-const String defaultMobileApiToken = String.fromEnvironment(
-  'CIVICPULSE_MOBILE_TOKEN',
-  defaultValue: '432814621640dce4b50f28713f482c09',
-);
-
 /// Validates an API base URL and blocks local/LAN addresses in production mode.
 String? validateApiBaseUrl(
   String rawUrl, {
@@ -68,7 +62,6 @@ bool isLocalOrPrivateHost(String host) {
 class AppSettings {
   const AppSettings({
     required this.apiBaseUrl,
-    required this.mobileApiToken,
     required this.themeMode,
     required this.useDynamicColor,
     this.textScale = 1.0,
@@ -76,30 +69,24 @@ class AppSettings {
 
   factory AppSettings.defaults() => const AppSettings(
     apiBaseUrl: defaultApiBaseUrl,
-    mobileApiToken: defaultMobileApiToken,
     themeMode: ThemeMode.system,
     useDynamicColor: false,
     textScale: 1.0,
   );
 
   final String apiBaseUrl;
-  final String mobileApiToken;
   final ThemeMode themeMode;
   final bool useDynamicColor;
   final double textScale;
 
-  bool get hasMobileToken => mobileApiToken.trim().isNotEmpty;
-
   AppSettings copyWith({
     String? apiBaseUrl,
-    String? mobileApiToken,
     ThemeMode? themeMode,
     bool? useDynamicColor,
     double? textScale,
   }) {
     return AppSettings(
       apiBaseUrl: apiBaseUrl ?? this.apiBaseUrl,
-      mobileApiToken: mobileApiToken ?? this.mobileApiToken,
       themeMode: themeMode ?? this.themeMode,
       useDynamicColor: useDynamicColor ?? this.useDynamicColor,
       textScale: textScale ?? this.textScale,

@@ -28,6 +28,7 @@ Future<void> main() async {
   );
   final authService = FirebaseAuthService();
   final civicScoreService = CivicScoreFirestoreService();
+  await repository.setIdTokenProvider(authService.getIdToken);
 
   runApp(
     CivicPulseApp(

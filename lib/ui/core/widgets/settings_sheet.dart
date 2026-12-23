@@ -40,11 +40,9 @@ class _SettingsSheet extends StatefulWidget {
 
 class _SettingsSheetState extends State<_SettingsSheet> {
   late final TextEditingController _urlController;
-  late final TextEditingController _tokenController;
   late ThemeMode _themeMode;
   late bool _dynamicColor;
   late double _textScale;
-  bool _obscureToken = true;
   bool _testing = false;
   bool _saving = false;
   ConnectionDiagnostics? _diagnostics;
@@ -55,7 +53,6 @@ class _SettingsSheetState extends State<_SettingsSheet> {
     super.initState();
     final current = widget.repository.settings;
     _urlController = TextEditingController(text: current.apiBaseUrl);
-    _tokenController = TextEditingController(text: current.mobileApiToken);
     _themeMode = current.themeMode;
     _dynamicColor = current.useDynamicColor;
     _textScale = current.textScale;
@@ -64,7 +61,6 @@ class _SettingsSheetState extends State<_SettingsSheet> {
   @override
   void dispose() {
     _urlController.dispose();
-    _tokenController.dispose();
     super.dispose();
   }
 
@@ -77,7 +73,6 @@ class _SettingsSheetState extends State<_SettingsSheet> {
     try {
       final result = await widget.repository.testConnection(
         overrideUrl: _urlController.text.trim(),
-        overrideToken: _tokenController.text.trim(),
       );
       if (!mounted) return;
       setState(() => _diagnostics = result);
@@ -105,7 +100,6 @@ class _SettingsSheetState extends State<_SettingsSheet> {
     setState(() => _saving = true);
     final updated = widget.repository.settings.copyWith(
       apiBaseUrl: targetUrl,
-      mobileApiToken: _tokenController.text.trim(),
       themeMode: _themeMode,
       useDynamicColor: _dynamicColor,
       textScale: _textScale,
@@ -140,7 +134,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Configure the CivicPulse API endpoint, upload credential, and appearance.',
+              'Configure the CivicPulse API endpoint and display preferences.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: scheme.onSurfaceVariant,
               ),
@@ -188,23 +182,29 @@ class _SettingsSheetState extends State<_SettingsSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: _tokenController,
-              obscureText: _obscureToken,
-              decoration: InputDecoration(
-                labelText: 'Mobile API Token (MOBILE_API_TOKEN)',
-                hintText: 'Required for citizen pothole uploads',
-                prefixIcon: const Icon(Icons.vpn_key_outlined),
-                suffixIcon: IconButton(
-                  tooltip: _obscureToken ? 'Show token' : 'Hide token',
-                  icon: Icon(
-                    _obscureToken
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.verified_user_outlined,
+                    size: 20,
+                    color: scheme.primary,
                   ),
-                  onPressed: () =>
-                      setState(() => _obscureToken = !_obscureToken),
-                ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Uploads are secured automatically with your active sign-in session.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 12),
@@ -219,7 +219,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.network_check_rounded),
-                label: Text(_testing ? 'Testing…' : 'Test connection & token'),
+                label: Text(_testing ? 'Testing…' : 'Test connection'),
               ),
             ),
             if (_testError != null) ...[
