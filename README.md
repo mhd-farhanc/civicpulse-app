@@ -7,7 +7,7 @@
 
 **CivicPulse** is an Android-first Material 3 Flutter application for camera-only pothole reporting, on-device TensorFlow Lite verification, citizen status tracking, field-worker repair proof submission, and municipal admin operations.
 
-It pairs with the [CivicPulse FastAPI & React Deployment](https://github.com/mg626604/civicpulse-deployment) backend and is configured by default for HTTPS production deployments (`https://civicpulse-website.onrender.com`).
+It pairs with the self-hosted CivicPulse FastAPI & React backend and is configured by default for HTTPS production deployments (`https://civicpulse-server.tail75987e.ts.net`).
 
 ---
 
@@ -117,7 +117,7 @@ Release builds enforce `https://` URLs and reject `localhost`, `10.0.2.2`, and p
 
 ```powershell
 flutter build apk --release `
-  --dart-define=CIVICPULSE_API_BASE_URL=https://civicpulse-website.onrender.com
+  --dart-define=CIVICPULSE_API_BASE_URL=https://civicpulse-server.tail75987e.ts.net
 ```
 
 > **Note:** Uploads are authenticated automatically via per-user short-lived Firebase ID tokens (or Authority Admin sessions). No static mobile token is embedded in the APK. The API Base URL can also be changed and tested on-device via the **Settings** sheet in the app bar.
@@ -126,4 +126,4 @@ flutter build apk --release `
 
 ## Prebuilt Releases
 
-- [`releases/CivicPulse-v1.0.0.apk`](./releases/CivicPulse-v1.0.0.apk) — Release APK built from `1.0.0+1` targeting `https://civicpulse-website.onrender.com`.
+- [`releases/CivicPulse-v1.0.0.apk`](./releases/CivicPulse-v1.0.0.apk) — Release APK built from `1.0.0+1` targeting `https://civicpulse-server.tail75987e.ts.net`.

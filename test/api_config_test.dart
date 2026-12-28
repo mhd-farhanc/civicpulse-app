@@ -88,7 +88,7 @@ void main() {
       await repoA.initialize();
       await repoA.updateSettings(
         const AppSettings(
-          apiBaseUrl: 'https://civicpulse-website.onrender.com',
+          apiBaseUrl: 'https://civicpulse-server.tail75987e.ts.net',
           themeMode: ThemeMode.dark,
           useDynamicColor: false,
           textScale: 1.3,
@@ -104,14 +104,20 @@ void main() {
       );
       final restored = await repoB.initialize();
 
-      expect(restored.apiBaseUrl, 'https://civicpulse-website.onrender.com');
+      expect(restored.apiBaseUrl, 'https://civicpulse-server.tail75987e.ts.net');
       expect(restored.themeMode, ThemeMode.dark);
       expect(restored.textScale, 1.3);
     });
 
-    test('includes built-in Render API URL default', () {
+    test('migrates retired Render URL default and uses Tailscale server URL', () async {
       final defaults = AppSettings.defaults();
-      expect(defaults.apiBaseUrl, 'https://civicpulse-website.onrender.com');
+      expect(defaults.apiBaseUrl, 'https://civicpulse-server.tail75987e.ts.net');
+
+      SharedPreferences.setMockInitialValues({
+        'settings_api_base_url': 'https://civicpulse-website.onrender.com',
+      });
+      final migrated = await StorageService().loadSettings();
+      expect(migrated.apiBaseUrl, 'https://civicpulse-server.tail75987e.ts.net');
     });
   });
 }

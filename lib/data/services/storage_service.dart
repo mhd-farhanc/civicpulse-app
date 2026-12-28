@@ -11,6 +11,7 @@ import '../models/worker_models.dart';
 class StorageService {
   static const String _keyApiUrl = 'settings_api_base_url';
   static const String _keyLegacyMobileToken = 'settings_mobile_api_token';
+  static const String _legacyRenderUrl = 'https://civicpulse-website.onrender.com';
   static const String _keyThemeMode = 'settings_theme_mode';
   static const String _keyDynamicColor = 'settings_dynamic_color';
   static const String _keyTextScale = 'settings_text_scale';
@@ -28,7 +29,17 @@ class StorageService {
       await prefs.remove(_keyLegacyMobileToken);
     }
     final defaults = AppSettings.defaults();
-    final savedUrl = prefs.getString(_keyApiUrl);
+    final savedUrl = prefs.getString(_keyApiUrl)?.trim();
+    final isRetiredRenderUrl =
+        savedUrl != null &&
+        savedUrl.replaceFirst(RegExp(r'/+$'), '') == _legacyRenderUrl;
+    final resolvedApiUrl =
+        (savedUrl != null && savedUrl.isNotEmpty && !isRetiredRenderUrl)
+        ? savedUrl
+        : defaults.apiBaseUrl;
+    if (isRetiredRenderUrl) {
+      await prefs.setString(_keyApiUrl, resolvedApiUrl);
+    }
     final themeIndex = prefs.getInt(_keyThemeMode);
     final dynamicColor = prefs.getBool(_keyDynamicColor);
     final savedTextScale = prefs.getDouble(_keyTextScale);
@@ -40,9 +51,7 @@ class StorageService {
         : defaults.themeMode;
 
     return AppSettings(
-      apiBaseUrl: (savedUrl != null && savedUrl.trim().isNotEmpty)
-          ? savedUrl.trim()
-          : defaults.apiBaseUrl,
+      apiBaseUrl: resolvedApiUrl,
       themeMode: themeMode,
       useDynamicColor: dynamicColor ?? defaults.useDynamicColor,
       textScale: savedTextScale ?? defaults.textScale,

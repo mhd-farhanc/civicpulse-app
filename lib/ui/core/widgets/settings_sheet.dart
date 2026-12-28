@@ -147,18 +147,19 @@ class _SettingsSheetState extends State<_SettingsSheet> {
               runSpacing: 8,
               children: [
                 ActionChip(
+                  avatar: const Icon(Icons.dns_outlined, size: 17),
+                  label: const Text('Private Server (Tailscale)'),
+                  onPressed: () {
+                    _urlController.text =
+                        'https://civicpulse-server.tail75987e.ts.net';
+                  },
+                ),
+                ActionChip(
                   avatar: const Icon(Icons.cloud_done_outlined, size: 17),
                   label: const Text('Render (.onrender.com)'),
                   onPressed: () {
                     _urlController.text =
                         'https://civicpulse-website.onrender.com';
-                  },
-                ),
-                ActionChip(
-                  avatar: const Icon(Icons.public_rounded, size: 17),
-                  label: const Text('Fly.dev'),
-                  onPressed: () {
-                    _urlController.text = 'https://civicpulse-manik.fly.dev';
                   },
                 ),
                 if (kDebugMode)
@@ -177,7 +178,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
               keyboardType: TextInputType.url,
               decoration: const InputDecoration(
                 labelText: 'API Base URL',
-                hintText: 'https://civicpulse-website.onrender.com',
+                hintText: 'https://civicpulse-server.tail75987e.ts.net',
                 prefixIcon: Icon(Icons.link_rounded),
               ),
             ),

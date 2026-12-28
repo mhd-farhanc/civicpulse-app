@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 /// Compile-time API base URL passed via `--dart-define=CIVICPULSE_API_BASE_URL=...`.
 const String defaultApiBaseUrl = String.fromEnvironment(
   'CIVICPULSE_API_BASE_URL',
-  defaultValue: 'https://civicpulse-website.onrender.com',
+  defaultValue: 'https://civicpulse-server.tail75987e.ts.net',
 );
 
 /// Validates an API base URL and blocks local/LAN addresses in production mode.
@@ -15,7 +15,7 @@ String? validateApiBaseUrl(
   if (uri == null ||
       (uri.scheme != 'http' && uri.scheme != 'https') ||
       uri.host.isEmpty) {
-    return 'Enter a valid CivicPulse API URL (e.g. https://civicpulse-website.onrender.com).';
+    return 'Enter a valid CivicPulse API URL (e.g. https://civicpulse-server.tail75987e.ts.net).';
   }
 
   if (requireProductionHttps) {
