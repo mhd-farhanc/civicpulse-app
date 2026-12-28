@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../../../data/models/pothole_report.dart';
 import '../../core/formatters.dart';
+import '../../core/maps_launcher.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/authenticated_image.dart';
 import '../../core/widgets/civic_pulse_logo.dart';
@@ -823,6 +824,20 @@ class _ReportDetailSheet extends StatelessWidget {
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => unawaited(
+                                openGoogleMapsDirections(
+                                  context,
+                                  latitude: report.latitude,
+                                  longitude: report.longitude,
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.directions_rounded,
+                                size: 16,
+                              ),
+                              label: const Text('Maps'),
                             ),
                             TextButton.icon(
                               onPressed: () async {

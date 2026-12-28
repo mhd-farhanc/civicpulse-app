@@ -4,20 +4,18 @@ import '../../../data/models/citizen_profile.dart';
 import '../../../data/services/firebase_auth_service.dart';
 import 'civic_pulse_logo.dart';
 
-/// Bottom sheet displaying user account, live CivicScore tier, and sign-out/upgrade actions.
+/// Bottom sheet displaying user account, live CivicScore tier, and role details.
 class CivicScoreSheet extends StatelessWidget {
   const CivicScoreSheet({
     super.key,
     required this.session,
     required this.profile,
     required this.authService,
-    this.onSignOut,
   });
 
   final AuthUserSession session;
   final CitizenUserProfile? profile;
   final FirebaseAuthService authService;
-  final Future<void> Function()? onSignOut;
 
   @override
   Widget build(BuildContext context) {
@@ -105,35 +103,13 @@ class CivicScoreSheet extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'You are signed in with administrator authority credentials. Worker and Admin tabs are unlocked in this session.',
+                      'You are signed in with administrator authority credentials. Worker and Admin tabs are unlocked in this session. You can sign out anytime from Settings.',
                       style: textTheme.bodyMedium?.copyWith(
                         color: scheme.onSurfaceVariant,
                         height: 1.4,
                       ),
                     ),
                   ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  Navigator.of(context).pop();
-                  if (onSignOut != null) {
-                    await onSignOut!();
-                  } else {
-                    await authService.signOut();
-                  }
-                },
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(54),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                icon: const Icon(Icons.logout_rounded),
-                label: const Text(
-                  'Sign Out Authority Account',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                 ),
               ),
             ] else if (session.isFieldWorker) ...[
@@ -168,35 +144,13 @@ class CivicScoreSheet extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'You are signed in as a Municipal Field Worker. View your assigned potholes, navigate in Google Maps, and capture on-site repair proof.',
+                      'You are signed in as a Municipal Field Worker. View your assigned potholes, navigate in Google Maps, and capture on-site repair proof. Sign out anytime from Settings.',
                       style: textTheme.bodyMedium?.copyWith(
                         color: scheme.onSurfaceVariant,
                         height: 1.4,
                       ),
                     ),
                   ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  Navigator.of(context).pop();
-                  if (onSignOut != null) {
-                    await onSignOut!();
-                  } else {
-                    await authService.signOut();
-                  }
-                },
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(54),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                icon: const Icon(Icons.logout_rounded),
-                label: const Text(
-                  'Sign Out Field Worker',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                 ),
               ),
             ] else if (session.isGuest) ...[
@@ -382,35 +336,13 @@ class CivicScoreSheet extends StatelessWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Community rewards & badges are coming soon. Keep your CivicScore growing!',
+                        'Community rewards & badges are coming soon. Manage or sign out of your account from Settings.',
                         style: textTheme.bodySmall?.copyWith(
                           color: scheme.onSurfaceVariant,
                         ),
                       ),
                     ),
                   ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  Navigator.of(context).pop();
-                  if (onSignOut != null) {
-                    await onSignOut!();
-                  } else {
-                    await authService.signOut();
-                  }
-                },
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(54),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                icon: const Icon(Icons.logout_rounded),
-                label: const Text(
-                  'Sign Out',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                 ),
               ),
             ],

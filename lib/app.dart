@@ -200,7 +200,9 @@ class _CivicPulseAppState extends State<CivicPulseApp> {
     if (wasWorker) {
       await _workerViewModel.logout(notifyParent: false);
     }
-    await widget.authService?.signOut();
+    if (!wasAuthority && !wasWorker) {
+      await widget.authService?.signOut();
+    }
     _onSessionChanged(null);
   }
 
@@ -444,7 +446,6 @@ class _MainShell extends StatelessWidget {
           session: activeSession,
           profile: profile,
           authService: auth,
-          onSignOut: onSignOut,
         ),
       ),
     );
@@ -456,6 +457,8 @@ class _MainShell extends StatelessWidget {
         context: context,
         repository: repository,
         onSettingsChanged: onSettingsChanged,
+        session: session,
+        onSignOut: onSignOut,
       ),
     );
   }

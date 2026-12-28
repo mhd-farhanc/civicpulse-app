@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 
 import '../../../data/models/worker_models.dart';
 import '../../../data/repositories/civicpulse_repository.dart';
@@ -18,8 +17,6 @@ class WorkerViewModel extends ChangeNotifier {
     required this._cameraManager,
     this.onLoggedOut,
   });
-
-  static const MethodChannel _mapsChannel = MethodChannel('civicpulse/maps');
 
   final CivicPulseRepository _repository;
   final CameraSessionManager _cameraManager;
@@ -86,18 +83,6 @@ class WorkerViewModel extends ChangeNotifier {
       return Future.error(const CivicPulseApiException('Not signed in.'));
     }
     return _repository.fetchWorkerImage(session.accessToken, imageUrl);
-  }
-
-  Future<bool> openDirections(WorkerTicket ticket) async {
-    try {
-      await _mapsChannel.invokeMethod<bool>('openDirections', {
-        'lat': ticket.latitude,
-        'lng': ticket.longitude,
-      });
-      return true;
-    } catch (_) {
-      return false;
-    }
   }
 
   Future<void> login({required String email, required String password}) async {

@@ -125,6 +125,11 @@ class _FakeAuthService extends FirebaseAuthService {
     _currentSession = guest;
     return guest;
   }
+
+  @override
+  Future<void> signOut() async {
+    _currentSession = null;
+  }
 }
 
 void main() {
@@ -323,5 +328,27 @@ void main() {
     expect(find.text('Report'), findsNothing);
     expect(find.text('Track'), findsNothing);
     expect(find.text('Admin'), findsNothing);
+
+    // Role sheet should not contain Sign Out anymore.
+    await tester.tap(find.text('Worker'));
+    await tester.pumpAndSettle();
+    expect(find.text('Field Crew Workspace'), findsOneWidget);
+    expect(find.text('Sign Out'), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    // Settings sheet owns Account & Sign Out and returns to AuthScreen cleanly.
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Sign Out'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('Account'), findsOneWidget);
+    await tester.tap(find.text('Sign Out'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Continue with Google (Gmail)'), findsOneWidget);
   });
 }

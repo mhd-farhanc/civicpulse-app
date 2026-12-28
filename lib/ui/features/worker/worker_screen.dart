@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../../../data/models/worker_models.dart';
 import '../../core/formatters.dart';
+import '../../core/maps_launcher.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/authenticated_image.dart';
 import '../../core/widgets/camera_viewfinder.dart';
@@ -389,12 +390,42 @@ class _WorkerTicketCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    Text(
-                      formatCoordinates(ticket.latitude, ticket.longitude),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            formatCoordinates(
+                              ticket.latitude,
+                              ticket.longitude,
+                            ),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => unawaited(
+                            openGoogleMapsDirections(
+                              context,
+                              latitude: ticket.latitude,
+                              longitude: ticket.longitude,
+                            ),
+                          ),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: const Icon(Icons.directions_rounded, size: 17),
+                          label: const Text('Maps'),
+                        ),
+                      ],
                     ),
                     if (ticket.description.isNotEmpty) ...[
                       const SizedBox(height: 4),
@@ -446,21 +477,11 @@ class _ResolveTicketView extends StatelessWidget {
   final WorkerTicket ticket;
   final Future<void> Function() onCaptureAndResolve;
 
-  Future<void> _openMaps(BuildContext context) async {
-    final opened = await vm.openDirections(ticket);
-    if (!opened && context.mounted) {
-      await Clipboard.setData(
-        ClipboardData(text: '${ticket.latitude}, ${ticket.longitude}'),
-      );
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Coordinates copied for navigation'),
-          ),
-        );
-      }
-    }
-  }
+  Future<void> _openMaps(BuildContext context) => openGoogleMapsDirections(
+    context,
+    latitude: ticket.latitude,
+    longitude: ticket.longitude,
+  );
 
   @override
   Widget build(BuildContext context) {

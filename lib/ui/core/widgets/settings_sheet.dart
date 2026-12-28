@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../data/models/app_settings.dart';
+import '../../../data/models/citizen_profile.dart';
 import '../../../data/repositories/civicpulse_repository.dart';
 import '../../../data/services/civicpulse_api_client.dart';
 import '../../../data/services/location_service.dart';
@@ -13,6 +14,8 @@ Future<void> showSettingsSheet({
   required BuildContext context,
   required CivicPulseRepository repository,
   required ValueChanged<AppSettings> onSettingsChanged,
+  AuthUserSession? session,
+  Future<void> Function()? onSignOut,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -21,6 +24,8 @@ Future<void> showSettingsSheet({
     builder: (context) => _SettingsSheet(
       repository: repository,
       onSettingsChanged: onSettingsChanged,
+      session: session,
+      onSignOut: onSignOut,
     ),
   );
 }
@@ -29,10 +34,14 @@ class _SettingsSheet extends StatefulWidget {
   const _SettingsSheet({
     required this.repository,
     required this.onSettingsChanged,
+    this.session,
+    this.onSignOut,
   });
 
   final CivicPulseRepository repository;
   final ValueChanged<AppSettings> onSettingsChanged;
+  final AuthUserSession? session;
+  final Future<void> Function()? onSignOut;
 
   @override
   State<_SettingsSheet> createState() => _SettingsSheetState();
@@ -330,6 +339,90 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                 child: const Text('Save changes'),
               ),
             ),
+            if (widget.session != null && widget.onSignOut != null) ...[
+              const Divider(height: 28),
+              Text('Account', style: theme.textTheme.labelLarge),
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      backgroundColor: scheme.primaryContainer,
+                      child: Icon(
+                        widget.session!.isAuthorityAdmin
+                            ? Icons.admin_panel_settings_outlined
+                            : widget.session!.isFieldWorker
+                            ? Icons.engineering_rounded
+                            : Icons.person_outline_rounded,
+                        color: scheme.onPrimaryContainer,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.session!.displayName,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            widget.session!.email.isNotEmpty
+                                ? widget.session!.email
+                                : (widget.session!.isGuest
+                                      ? 'Guest session'
+                                      : widget.session!.authProvider),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    Navigator.of(context).pop();
+                    await widget.onSignOut!();
+                  },
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                    foregroundColor: scheme.error,
+                    side: BorderSide(
+                      color: scheme.error.withValues(alpha: 0.55),
+                    ),
+                  ),
+                  icon: Icon(
+                    widget.session!.isGuest &&
+                            !widget.session!.isAuthorityAdmin &&
+                            !widget.session!.isFieldWorker
+                        ? Icons.login_rounded
+                        : Icons.logout_rounded,
+                  ),
+                  label: Text(
+                    widget.session!.isGuest &&
+                            !widget.session!.isAuthorityAdmin &&
+                            !widget.session!.isFieldWorker
+                        ? 'Exit Guest & Sign In'
+                        : 'Sign Out',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
