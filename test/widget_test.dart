@@ -25,7 +25,19 @@ class _FakeStorageService extends StorageService {
   }
 
   @override
-  Future<WorkerSession?> loadWorkerSession() async => null;
+  Future<WorkerSession?> loadWorkerSession() async => _workerSession;
+
+  WorkerSession? _workerSession;
+
+  @override
+  Future<void> saveWorkerSession(WorkerSession session) async {
+    _workerSession = session;
+  }
+
+  @override
+  Future<void> clearWorkerSession() async {
+    _workerSession = null;
+  }
 
   @override
   Future<List<SavedReceipt>> loadSavedReceipts() async => const [];
@@ -68,6 +80,25 @@ class _FakeApiClient extends CivicPulseApiClient {
 
   @override
   Future<List<WorkerProfile>> getAdminWorkers() async => const [];
+
+  @override
+  Future<WorkerSession> workerLogin({
+    required String email,
+    required String password,
+  }) async {
+    return WorkerSession(
+      workerId: 'worker-1',
+      email: email,
+      name: 'Ramesh Crew',
+      accessToken: 'worker-jwt-token',
+    );
+  }
+
+  @override
+  Future<List<WorkerTicket>> getWorkerTickets(
+    String accessToken, {
+    bool includeResolved = false,
+  }) async => const [];
 }
 
 class _FakeAuthService extends FirebaseAuthService {
@@ -213,15 +244,18 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
-      find.text('Admin'),
+      find.text('Staff'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.tap(find.text('Staff'));
+    await tester.pumpAndSettle();
+
     await tester.tap(find.text('Admin'));
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Authority Admin login unlocks Worker & Admin sections.'),
+      find.text('Authority Admin sign-in unlocks Operations, Worker & Admin tabs.'),
       findsOneWidget,
     );
 
@@ -235,5 +269,59 @@ void main() {
     expect(find.text('Track'), findsOneWidget);
     expect(find.text('Worker'), findsOneWidget);
     expect(find.text('Admin'), findsNWidgets(2));
+  });
+
+  testWidgets('Field Worker login opens dedicated Worker workspace window', (
+    WidgetTester tester,
+  ) async {
+    final repository = CivicPulseRepository(
+      apiClient: _FakeApiClient(),
+      storage: _FakeStorageService(),
+      locationService: LocationService(),
+    );
+    final authService = _FakeAuthService();
+
+    await tester.pumpWidget(
+      CivicPulseApp(
+        repository: repository,
+        initialSettings: AppSettings.defaults(),
+        authService: authService,
+        skipHardwareInit: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Staff'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Staff'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Field Worker sign-in opens your dedicated repair queue & proof camera.',
+      ),
+      findsOneWidget,
+    );
+
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'ramesh@localbody.gov.in');
+    await tester.enterText(fields.at(1), 'worker-pass-123');
+    await tester.scrollUntilVisible(
+      find.text('Open Worker Workspace'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Open Worker Workspace'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('My Jobs'), findsOneWidget);
+    expect(find.text('Job Map'), findsOneWidget);
+    expect(find.text('Ramesh Crew'), findsOneWidget);
+    expect(find.text('Report'), findsNothing);
+    expect(find.text('Track'), findsNothing);
+    expect(find.text('Admin'), findsNothing);
   });
 }

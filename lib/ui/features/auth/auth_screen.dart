@@ -6,19 +6,26 @@ import '../../core/widgets/civic_background.dart';
 import '../../core/widgets/civic_pulse_logo.dart';
 import '../../core/widgets/feedback_banner.dart';
 
-enum _EmailAuthMode { signIn, signUp, authority }
+enum _EmailAuthMode { signIn, signUp, staff }
 
-/// Senior-friendly sign-in screen supporting Google (Gmail), Email/Password, Authority Admin, and Guest mode.
+enum _StaffRole { worker, admin }
+
+/// Senior-friendly sign-in screen supporting Google (Gmail), Email/Password, Field Worker, Authority Admin, and Guest mode.
 class AuthScreen extends StatefulWidget {
   const AuthScreen({
     super.key,
     required this.authService,
     this.onSignedIn,
+    this.onWorkerLogin,
     this.onAuthorityLogin,
   });
 
   final FirebaseAuthService authService;
   final ValueChanged<AuthUserSession>? onSignedIn;
+  final Future<AuthUserSession> Function({
+    required String email,
+    required String password,
+  })? onWorkerLogin;
   final Future<AuthUserSession> Function({
     required String email,
     required String password,
@@ -30,6 +37,7 @@ class AuthScreen extends StatefulWidget {
 
 class _AuthScreenState extends State<AuthScreen> {
   _EmailAuthMode _mode = _EmailAuthMode.signIn;
+  _StaffRole _staffRole = _StaffRole.worker;
   bool _obscurePassword = true;
   bool _busy = false;
   String? _errorMessage;
@@ -61,7 +69,19 @@ class _AuthScreenState extends State<AuthScreen> {
           password: _passwordCtrl.text,
         );
       }
-      if (_mode == _EmailAuthMode.authority) {
+      if (_mode == _EmailAuthMode.staff) {
+        if (_staffRole == _StaffRole.worker) {
+          final handler = widget.onWorkerLogin;
+          if (handler == null) {
+            throw const AuthFailureException(
+              'Field worker sign-in is unavailable in this configuration.',
+            );
+          }
+          return handler(
+            email: _emailCtrl.text.trim(),
+            password: _passwordCtrl.text,
+          );
+        }
         final handler = widget.onAuthorityLogin;
         if (handler == null) {
           throw const AuthFailureException(
@@ -321,8 +341,8 @@ class _AuthScreenState extends State<AuthScreen> {
                                   label: Text('Sign Up'),
                                 ),
                                 ButtonSegment<_EmailAuthMode>(
-                                  value: _EmailAuthMode.authority,
-                                  label: Text('Admin'),
+                                  value: _EmailAuthMode.staff,
+                                  label: Text('Staff'),
                                 ),
                               ],
                               selected: <_EmailAuthMode>{_mode},
@@ -338,7 +358,33 @@ class _AuthScreenState extends State<AuthScreen> {
                             ),
                             const SizedBox(height: 14),
 
-                            if (_mode == _EmailAuthMode.authority) ...[
+                            if (_mode == _EmailAuthMode.staff) ...[
+                              SegmentedButton<_StaffRole>(
+                                segments: const [
+                                  ButtonSegment<_StaffRole>(
+                                    value: _StaffRole.worker,
+                                    icon: Icon(Icons.engineering_rounded),
+                                    label: Text('Field Worker'),
+                                  ),
+                                  ButtonSegment<_StaffRole>(
+                                    value: _StaffRole.admin,
+                                    icon: Icon(
+                                      Icons.admin_panel_settings_outlined,
+                                    ),
+                                    label: Text('Admin'),
+                                  ),
+                                ],
+                                selected: <_StaffRole>{_staffRole},
+                                onSelectionChanged: _busy
+                                    ? null
+                                    : (values) {
+                                        setState(() {
+                                          _staffRole = values.first;
+                                          _errorMessage = null;
+                                        });
+                                      },
+                              ),
+                              const SizedBox(height: 12),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -352,14 +398,18 @@ class _AuthScreenState extends State<AuthScreen> {
                                 child: Row(
                                   children: [
                                     Icon(
-                                      Icons.admin_panel_settings_outlined,
+                                      _staffRole == _StaffRole.worker
+                                          ? Icons.engineering_outlined
+                                          : Icons.admin_panel_settings_outlined,
                                       color: scheme.primary,
                                       size: 20,
                                     ),
                                     const SizedBox(width: 8),
                                     Expanded(
                                       child: Text(
-                                        'Authority Admin login unlocks Worker & Admin sections.',
+                                        _staffRole == _StaffRole.worker
+                                            ? 'Field Worker sign-in opens your dedicated repair queue & proof camera.'
+                                            : 'Authority Admin sign-in unlocks Operations, Worker & Admin tabs.',
                                         style: textTheme.bodySmall?.copyWith(
                                           color: scheme.onPrimaryContainer,
                                           fontWeight: FontWeight.w600,
@@ -474,15 +524,20 @@ class _AuthScreenState extends State<AuthScreen> {
                                   : Icon(
                                       _mode == _EmailAuthMode.signUp
                                           ? Icons.check_circle_outline
-                                          : _mode == _EmailAuthMode.authority
-                                          ? Icons.admin_panel_settings_outlined
+                                          : _mode == _EmailAuthMode.staff
+                                          ? (_staffRole == _StaffRole.worker
+                                                ? Icons.engineering_outlined
+                                                : Icons
+                                                    .admin_panel_settings_outlined)
                                           : Icons.mail_lock_outlined,
                                     ),
                               label: Text(
                                 _mode == _EmailAuthMode.signUp
                                     ? 'Create Free Account'
-                                    : _mode == _EmailAuthMode.authority
-                                    ? 'Sign In as Authority Admin'
+                                    : _mode == _EmailAuthMode.staff
+                                    ? (_staffRole == _StaffRole.worker
+                                          ? 'Open Worker Workspace'
+                                          : 'Sign In as Authority Admin')
                                     : 'Sign In with Email',
                                 style: const TextStyle(
                                   fontSize: 16,

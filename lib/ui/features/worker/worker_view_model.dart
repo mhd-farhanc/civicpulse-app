@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import '../../../data/models/worker_models.dart';
 import '../../../data/repositories/civicpulse_repository.dart';
@@ -10,18 +11,25 @@ import '../../../data/services/camera_session_manager.dart';
 import '../../../data/services/civicpulse_api_client.dart';
 import '../../../data/services/location_service.dart';
 
-/// Manages field worker authentication, assigned open tickets, and proof capture.
+/// Manages field worker authentication, assigned tickets, map view, and proof capture.
 class WorkerViewModel extends ChangeNotifier {
   WorkerViewModel({
     required this._repository,
     required this._cameraManager,
+    this.onLoggedOut,
   });
+
+  static const MethodChannel _mapsChannel = MethodChannel('civicpulse/maps');
 
   final CivicPulseRepository _repository;
   final CameraSessionManager _cameraManager;
+  final VoidCallback? onLoggedOut;
 
   WorkerSession? _session;
   WorkerSession? get session => _session;
+
+  bool _includeResolved = false;
+  bool get includeResolved => _includeResolved;
 
   List<WorkerTicket> _tickets = const [];
   List<WorkerTicket> get tickets => _tickets;
@@ -59,6 +67,39 @@ class WorkerViewModel extends ChangeNotifier {
     }
   }
 
+  Future<void> setAuthenticatedSession(WorkerSession session) async {
+    _session = session;
+    _error = null;
+    _notify();
+    await refreshTickets();
+  }
+
+  Future<void> toggleIncludeResolved() async {
+    _includeResolved = !_includeResolved;
+    _notify();
+    await refreshTickets();
+  }
+
+  Future<Uint8List> fetchTicketImage(String imageUrl) {
+    final session = _session;
+    if (session == null) {
+      return Future.error(const CivicPulseApiException('Not signed in.'));
+    }
+    return _repository.fetchWorkerImage(session.accessToken, imageUrl);
+  }
+
+  Future<bool> openDirections(WorkerTicket ticket) async {
+    try {
+      await _mapsChannel.invokeMethod<bool>('openDirections', {
+        'lat': ticket.latitude,
+        'lng': ticket.longitude,
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> login({required String email, required String password}) async {
     _loading = true;
     _error = null;
@@ -78,7 +119,7 @@ class WorkerViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> logout() async {
+  Future<void> logout({bool notifyParent = true}) async {
     await _repository.workerLogout();
     _camera = null;
     _session = null;
@@ -87,6 +128,9 @@ class WorkerViewModel extends ChangeNotifier {
     _error = null;
     _notify();
     await _cameraManager.release(this);
+    if (notifyParent) {
+      onLoggedOut?.call();
+    }
   }
 
   Future<void> refreshTickets() async {
@@ -97,7 +141,10 @@ class WorkerViewModel extends ChangeNotifier {
     _notify();
 
     try {
-      _tickets = await _repository.getWorkerTickets(session.accessToken);
+      _tickets = await _repository.getWorkerTickets(
+        session.accessToken,
+        includeResolved: _includeResolved,
+      );
     } catch (error) {
       final lower = error.toString().toLowerCase();
       final isAuthFailure =
@@ -146,7 +193,13 @@ class WorkerViewModel extends ChangeNotifier {
   }
 
   Future<void> _ensureCamera() async {
-    if (_disposed || !_tabActive || _selected == null) return;
+    final selected = _selected;
+    if (_disposed ||
+        !_tabActive ||
+        selected == null ||
+        selected.status == 'Resolved') {
+      return;
+    }
     try {
       final controller = await _cameraManager.acquire(
         this,

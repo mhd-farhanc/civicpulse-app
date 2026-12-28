@@ -144,8 +144,18 @@ class CivicPulseRepository {
 
   Future<void> workerLogout() => _storage.clearWorkerSession();
 
-  Future<List<WorkerTicket>> getWorkerTickets(String accessToken) =>
-      _api.getWorkerTickets(accessToken);
+  Future<WorkerSession?> checkWorkerSession(String accessToken) =>
+      _api.checkWorkerSession(accessToken);
+
+  Future<List<WorkerTicket>> getWorkerTickets(
+    String accessToken, {
+    bool includeResolved = false,
+  }) => _api.getWorkerTickets(accessToken, includeResolved: includeResolved);
+
+  Future<Uint8List> fetchWorkerImage(
+    String accessToken,
+    String relativeOrFullPath,
+  ) => _api.fetchWorkerImage(accessToken, relativeOrFullPath);
 
   Future<void> resolveWorkerTicket({
     required String accessToken,

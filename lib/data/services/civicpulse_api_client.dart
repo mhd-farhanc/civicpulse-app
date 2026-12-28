@@ -399,11 +399,41 @@ class CivicPulseApiClient {
     }
   }
 
-  Future<List<WorkerTicket>> getWorkerTickets(String accessToken) async {
+  Future<WorkerSession?> checkWorkerSession(String accessToken) async {
+    _validateConfiguredUrl();
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '/api/worker/auth/me',
+        options: Options(headers: {'Authorization': 'Bearer $accessToken'}),
+      );
+      final data = response.data;
+      if (data == null || data['worker_id'] == null) {
+        return null;
+      }
+      return WorkerSession(
+        workerId: data['worker_id'] as String,
+        email: data['email'] as String,
+        name: data['name'] as String,
+        accessToken: accessToken,
+      );
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status == 401 || status == 403) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  Future<List<WorkerTicket>> getWorkerTickets(
+    String accessToken, {
+    bool includeResolved = false,
+  }) async {
     _validateConfiguredUrl();
     try {
       final response = await _dio.get<List<dynamic>>(
         '/api/worker/reports',
+        queryParameters: includeResolved ? {'include_resolved': 'true'} : null,
         options: Options(headers: {'Authorization': 'Bearer $accessToken'}),
       );
       return (response.data ?? const [])
@@ -411,6 +441,29 @@ class CivicPulseApiClient {
           .toList();
     } on DioException catch (error) {
       _rethrowDio(error, 'Could not load assigned tickets.');
+    }
+  }
+
+  Future<Uint8List> fetchWorkerImage(
+    String accessToken,
+    String relativeOrFullPath,
+  ) async {
+    _validateConfiguredUrl();
+    try {
+      final response = await _dio.get<List<int>>(
+        relativeOrFullPath,
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: {'Authorization': 'Bearer $accessToken'},
+        ),
+      );
+      final bytes = response.data;
+      if (bytes == null || bytes.isEmpty) {
+        throw const CivicPulseApiException('Image unavailable.');
+      }
+      return Uint8List.fromList(bytes);
+    } on DioException catch (error) {
+      _rethrowDio(error, 'Image unavailable.');
     }
   }
 

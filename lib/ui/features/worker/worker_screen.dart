@@ -2,9 +2,13 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../../data/models/worker_models.dart';
 import '../../core/formatters.dart';
+import '../../core/theme.dart';
+import '../../core/widgets/authenticated_image.dart';
 import '../../core/widgets/camera_viewfinder.dart';
 import '../../core/widgets/civic_pulse_logo.dart';
 import '../../core/widgets/feedback_banner.dart';
@@ -204,6 +208,19 @@ class _WorkerScreenState extends State<WorkerScreen> {
                               ),
                             ),
                             IconButton(
+                              tooltip: vm.includeResolved
+                                  ? 'Hide resolved jobs'
+                                  : 'Show resolved history',
+                              onPressed: vm.loading
+                                  ? null
+                                  : vm.toggleIncludeResolved,
+                              icon: Icon(
+                                vm.includeResolved
+                                    ? Icons.history_toggle_off_rounded
+                                    : Icons.history_rounded,
+                              ),
+                            ),
+                            IconButton(
                               tooltip: 'Refresh tickets',
                               onPressed: vm.loading ? null : vm.refreshTickets,
                               icon: const Icon(Icons.refresh_rounded),
@@ -266,15 +283,30 @@ class _WorkerScreenState extends State<WorkerScreen> {
                     else ...[
                       Padding(
                         padding: const EdgeInsets.only(left: 4, bottom: 8),
-                        child: Text(
-                          'Assigned tickets (${vm.tickets.length})',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                vm.includeResolved
+                                    ? 'All assigned tickets (${vm.tickets.length})'
+                                    : 'Assigned open tickets (${vm.tickets.length})',
+                                style: theme.textTheme.labelLarge?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                            FilterChip(
+                              selected: vm.includeResolved,
+                              onSelected: (_) =>
+                                  unawaited(vm.toggleIncludeResolved()),
+                              label: const Text('Include resolved'),
+                            ),
+                          ],
                         ),
                       ),
                       for (final ticket in vm.tickets) ...[
                         _WorkerTicketCard(
+                          vm: vm,
                           ticket: ticket,
                           onSelect: () => unawaited(vm.selectTicket(ticket)),
                         ),
@@ -294,10 +326,12 @@ class _WorkerScreenState extends State<WorkerScreen> {
 
 class _WorkerTicketCard extends StatelessWidget {
   const _WorkerTicketCard({
+    required this.vm,
     required this.ticket,
     required this.onSelect,
   });
 
+  final WorkerViewModel vm;
   final WorkerTicket ticket;
   final VoidCallback onSelect;
 
@@ -305,21 +339,33 @@ class _WorkerTicketCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final isResolved = ticket.status == 'Resolved';
     return Card(
       child: InkWell(
         borderRadius: BorderRadius.circular(24),
         onTap: onSelect,
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(14),
           child: Row(
             children: [
-              CircleAvatar(
-                backgroundColor: scheme.secondaryContainer,
-                child: Icon(
-                  Icons.construction_rounded,
-                  color: scheme.onSecondaryContainer,
-                  size: 20,
-                ),
+              SizedBox(
+                width: 68,
+                height: 68,
+                child: ticket.imageUrl.isNotEmpty
+                    ? AuthenticatedImage(
+                        cacheKey: 'worker:${ticket.reportId}:${ticket.imageUrl}',
+                        loader: () => vm.fetchTicketImage(ticket.imageUrl),
+                        height: 68,
+                        borderRadius: 16,
+                      )
+                    : CircleAvatar(
+                        backgroundColor: scheme.secondaryContainer,
+                        child: Icon(
+                          Icons.construction_rounded,
+                          color: scheme.onSecondaryContainer,
+                          size: 22,
+                        ),
+                      ),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -363,9 +409,13 @@ class _WorkerTicketCard extends StatelessWidget {
                     ],
                     const SizedBox(height: 4),
                     Text(
-                      'Uploaded ${formatRelativeTime(ticket.uploadedAt)} · Tap to capture proof',
+                      isResolved
+                          ? 'Resolved ${formatRelativeTime(ticket.resolvedAt ?? ticket.uploadedAt)} · Tap to inspect proof'
+                          : 'Uploaded ${formatRelativeTime(ticket.uploadedAt)}${ticket.extraImages.isNotEmpty ? ' · +${ticket.extraImages.length} angles' : ''} · Tap to resolve',
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.primary,
+                        color: isResolved
+                            ? scheme.onSurfaceVariant
+                            : scheme.primary,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -396,11 +446,28 @@ class _ResolveTicketView extends StatelessWidget {
   final WorkerTicket ticket;
   final Future<void> Function() onCaptureAndResolve;
 
+  Future<void> _openMaps(BuildContext context) async {
+    final opened = await vm.openDirections(ticket);
+    if (!opened && context.mounted) {
+      await Clipboard.setData(
+        ClipboardData(text: '${ticket.latitude}, ${ticket.longitude}'),
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Coordinates copied for navigation'),
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final camera = vm.camera;
+    final isResolved = ticket.status == 'Resolved';
 
     return SafeArea(
       child: Center(
@@ -421,7 +488,7 @@ class _ResolveTicketView extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Complete ticket',
+                          isResolved ? 'Completed repair' : 'Complete ticket',
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),
@@ -444,98 +511,416 @@ class _ResolveTicketView extends StatelessWidget {
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(14),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.location_on_outlined, color: scheme.primary),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Target coordinate',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.location_on_outlined,
+                            color: scheme.primary,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Target coordinate',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                Text(
+                                  formatCoordinates(
+                                    ticket.latitude,
+                                    ticket.longitude,
+                                  ),
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
-                            Text(
-                              formatCoordinates(
-                                ticket.latitude,
-                                ticket.longitude,
-                              ),
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                          IconButton(
+                            tooltip: 'Copy coordinates',
+                            icon: const Icon(Icons.copy_rounded, size: 18),
+                            onPressed: () async {
+                              await Clipboard.setData(
+                                ClipboardData(
+                                  text:
+                                      '${ticket.latitude}, ${ticket.longitude}',
+                                ),
+                              );
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Coordinates copied'),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                        ],
                       ),
-                      IconButton(
-                        tooltip: 'Copy coordinates',
-                        icon: const Icon(Icons.copy_rounded, size: 18),
-                        onPressed: () async {
-                          await Clipboard.setData(
-                            ClipboardData(
-                              text: '${ticket.latitude}, ${ticket.longitude}',
-                            ),
-                          );
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Coordinates copied'),
-                              ),
-                            );
-                          }
-                        },
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.tonalIcon(
+                          onPressed: () => unawaited(_openMaps(context)),
+                          icon: const Icon(Icons.directions_rounded),
+                          label: const Text('Navigate in Google Maps'),
+                        ),
                       ),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
-              CameraViewfinderFrame(
-                controller: camera,
-                flashMode: vm.flashMode,
-                onToggleFlash: vm.cycleFlashMode,
-              ),
-              if (vm.error != null) ...[
+              if (ticket.imageUrl.isNotEmpty ||
+                  ticket.description.isNotEmpty ||
+                  ticket.extraImages.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                FeedbackBanner(message: vm.error!, tone: FeedbackTone.error),
-              ],
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: vm.capturing ? null : onCaptureAndResolve,
-                  icon: vm.capturing
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.verified_outlined),
-                  label: Text(
-                    vm.capturing
-                        ? 'Verifying GPS & uploading proof…'
-                        : 'Capture proof and close ticket',
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Reported pothole reference',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (ticket.description.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            ticket.description,
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ],
+                        if (ticket.imageUrl.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          AuthenticatedImage(
+                            cacheKey:
+                                'worker:detail:${ticket.reportId}:${ticket.imageUrl}',
+                            loader: () => vm.fetchTicketImage(ticket.imageUrl),
+                            height: 180,
+                            borderRadius: 16,
+                          ),
+                        ],
+                        if (ticket.extraImages.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            'Additional angles (${ticket.extraImages.length})',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 112,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: ticket.extraImages.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 8),
+                              itemBuilder: (context, index) {
+                                final extra = ticket.extraImages[index];
+                                return SizedBox(
+                                  width: 118,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: AuthenticatedImage(
+                                          cacheKey:
+                                              'worker:extra:${ticket.reportId}:$index',
+                                          loader: () => vm.fetchTicketImage(
+                                            extra.imageUrl,
+                                          ),
+                                          height: 88,
+                                          borderRadius: 12,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        extra.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.labelSmall,
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Stand within the allowed match radius (25 m–50 m) with GPS accuracy ≤ 50 m before capturing proof.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
+              ],
+              const SizedBox(height: 14),
+              if (isResolved) ...[
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.verified_rounded,
+                              color: scheme.primary,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Submitted repair proof',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (ticket.resolutionImageUrl.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          AuthenticatedImage(
+                            cacheKey:
+                                'worker:resolved:${ticket.reportId}:${ticket.resolutionImageUrl}',
+                            loader: () =>
+                                vm.fetchTicketImage(ticket.resolutionImageUrl),
+                            height: 220,
+                            borderRadius: 16,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
-              ),
+              ] else ...[
+                CameraViewfinderFrame(
+                  controller: camera,
+                  flashMode: vm.flashMode,
+                  onToggleFlash: vm.cycleFlashMode,
+                ),
+                if (vm.error != null) ...[
+                  const SizedBox(height: 12),
+                  FeedbackBanner(
+                    message: vm.error!,
+                    tone: FeedbackTone.error,
+                  ),
+                ],
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: vm.capturing ? null : onCaptureAndResolve,
+                    icon: vm.capturing
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.verified_outlined),
+                    label: Text(
+                      vm.capturing
+                          ? 'Verifying GPS & uploading proof…'
+                          : 'Capture proof and close ticket',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Stand within the allowed match radius (25 m–50 m) with GPS accuracy ≤ 50 m before capturing proof.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Interactive map tab showing all assigned tickets for the signed-in field worker.
+class WorkerMapScreen extends StatelessWidget {
+  const WorkerMapScreen({
+    super.key,
+    required this.viewModel,
+    required this.onSelectTicket,
+  });
+
+  final WorkerViewModel viewModel;
+  final ValueChanged<WorkerTicket> onSelectTicket;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return ListenableBuilder(
+      listenable: viewModel,
+      builder: (context, _) {
+        final tickets = viewModel.tickets;
+        final center = tickets.isNotEmpty
+            ? LatLng(tickets.first.latitude, tickets.first.longitude)
+            : const LatLng(10.0159, 76.3419);
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        Icon(Icons.map_outlined, color: scheme.primary),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Assigned Repair Map',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                '${tickets.length} ticket location${tickets.length == 1 ? '' : 's'} · Tap a pin to open',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Refresh map pins',
+                          onPressed: viewModel.loading
+                              ? null
+                              : viewModel.refreshTickets,
+                          icon: const Icon(Icons.refresh_rounded),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(24),
+                    child: Stack(
+                      children: [
+                        FlutterMap(
+                          options: MapOptions(
+                            initialCenter: center,
+                            initialZoom: tickets.isNotEmpty ? 14 : 3,
+                          ),
+                          children: [
+                            TileLayer(
+                              urlTemplate:
+                                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                              userAgentPackageName:
+                                  'com.civicpulse.civicpulse_flutter',
+                            ),
+                            MarkerLayer(
+                              markers: [
+                                for (final ticket in tickets)
+                                  Marker(
+                                    point: LatLng(
+                                      ticket.latitude,
+                                      ticket.longitude,
+                                    ),
+                                    width: 44,
+                                    height: 44,
+                                    child: GestureDetector(
+                                      onTap: () => onSelectTicket(ticket),
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          color: switch (ticket.status) {
+                                            'Resolved' =>
+                                              theme
+                                                      .extension<
+                                                        CivicStatusColors
+                                                      >()
+                                                      ?.resolved ??
+                                                  scheme.tertiary,
+                                            'In Progress' =>
+                                              theme
+                                                      .extension<
+                                                        CivicStatusColors
+                                                      >()
+                                                      ?.inProgress ??
+                                                  scheme.primary,
+                                            _ =>
+                                              theme
+                                                      .extension<
+                                                        CivicStatusColors
+                                                      >()
+                                                      ?.submitted ??
+                                                  scheme.error,
+                                          },
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Colors.white,
+                                            width: 2.5,
+                                          ),
+                                          boxShadow: const [
+                                            BoxShadow(
+                                              blurRadius: 6,
+                                              color: Colors.black26,
+                                            ),
+                                          ],
+                                        ),
+                                        child: const Icon(
+                                          Icons.construction_rounded,
+                                          color: Colors.white,
+                                          size: 20,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        if (tickets.isEmpty)
+                          Center(
+                            child: Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Text(
+                                  viewModel.loading
+                                      ? 'Loading assigned locations…'
+                                      : 'No assigned locations right now.',
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

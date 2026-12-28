@@ -135,7 +135,7 @@ class ExtraAnglePhoto {
   }
 }
 
-/// Signed-in user session summary exposed by [FirebaseAuthService] or Authority login.
+/// Signed-in user session summary exposed by [FirebaseAuthService], Field Worker, or Authority login.
 class AuthUserSession {
   const AuthUserSession({
     required this.uid,
@@ -144,14 +144,16 @@ class AuthUserSession {
     required this.displayName,
     required this.email,
     this.isAuthorityAdmin = false,
+    this.isFieldWorker = false,
   });
 
   final String uid;
   final bool isGuest;
-  final String authProvider; // 'google', 'password', 'anonymous', or 'authority'
+  final String authProvider; // 'google', 'password', 'anonymous', 'worker', or 'authority'
   final String displayName;
   final String email;
   final bool isAuthorityAdmin;
+  final bool isFieldWorker;
 
   String get firstLabel {
     final trimmed = displayName.trim();

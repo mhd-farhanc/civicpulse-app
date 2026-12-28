@@ -53,6 +53,10 @@ class CivicScoreSheet extends StatelessWidget {
                             ? (session.email.isNotEmpty
                                 ? 'Authority Admin • ${session.email}'
                                 : 'Authority Admin Access')
+                            : session.isFieldWorker
+                            ? (session.email.isNotEmpty
+                                ? 'Field Worker • ${session.email}'
+                                : 'Field Worker Workspace')
                             : session.isGuest
                             ? 'Guest mode • Points not saved'
                             : (session.email.isNotEmpty
@@ -129,6 +133,69 @@ class CivicScoreSheet extends StatelessWidget {
                 icon: const Icon(Icons.logout_rounded),
                 label: const Text(
                   'Sign Out Authority Account',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ] else if (session.isFieldWorker) ...[
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: scheme.secondaryContainer.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: scheme.secondary.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.engineering_rounded,
+                          color: scheme.secondary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Field Crew Workspace',
+                            style: textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'You are signed in as a Municipal Field Worker. View your assigned potholes, navigate in Google Maps, and capture on-site repair proof.',
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  Navigator.of(context).pop();
+                  if (onSignOut != null) {
+                    await onSignOut!();
+                  } else {
+                    await authService.signOut();
+                  }
+                },
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(54),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                icon: const Icon(Icons.logout_rounded),
+                label: const Text(
+                  'Sign Out Field Worker',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                 ),
               ),

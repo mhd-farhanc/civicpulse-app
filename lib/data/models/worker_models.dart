@@ -34,7 +34,25 @@ class WorkerProfile {
   }
 }
 
-/// Assigned open ticket returned by `/api/worker/reports`.
+/// Extra angle photo descriptor attached to an assigned worker ticket.
+class WorkerExtraAngle {
+  const WorkerExtraAngle({
+    required this.label,
+    required this.imageUrl,
+  });
+
+  final String label;
+  final String imageUrl;
+
+  factory WorkerExtraAngle.fromJson(Map<String, dynamic> json) {
+    return WorkerExtraAngle(
+      label: (json['label'] as String?) ?? 'Additional angle',
+      imageUrl: (json['image_url'] as String?) ?? '',
+    );
+  }
+}
+
+/// Assigned ticket returned by `/api/worker/reports`.
 class WorkerTicket {
   const WorkerTicket({
     required this.reportId,
@@ -47,6 +65,9 @@ class WorkerTicket {
     required this.imageUrl,
     this.description = '',
     this.reporterName = '',
+    this.extraImages = const [],
+    this.resolutionImageUrl = '',
+    this.resolvedAt,
   });
 
   final String reportId;
@@ -59,8 +80,12 @@ class WorkerTicket {
   final String imageUrl;
   final String description;
   final String reporterName;
+  final List<WorkerExtraAngle> extraImages;
+  final String resolutionImageUrl;
+  final DateTime? resolvedAt;
 
   factory WorkerTicket.fromJson(Map<String, dynamic> json) {
+    final rawExtras = (json['extra_images'] as List<dynamic>?) ?? const [];
     return WorkerTicket(
       reportId: json['report_id'] as String,
       latitude: (json['latitude'] as num).toDouble(),
@@ -75,6 +100,15 @@ class WorkerTicket {
       imageUrl: (json['image_url'] as String?) ?? '',
       description: (json['description'] as String?) ?? '',
       reporterName: (json['reporter_name'] as String?) ?? '',
+      extraImages: rawExtras
+          .whereType<Map<String, dynamic>>()
+          .map(WorkerExtraAngle.fromJson)
+          .where((item) => item.imageUrl.isNotEmpty)
+          .toList(),
+      resolutionImageUrl: (json['resolution_image_url'] as String?) ?? '',
+      resolvedAt: json['resolved_at'] != null
+          ? DateTime.tryParse(json['resolved_at'] as String)
+          : null,
     );
   }
 }
